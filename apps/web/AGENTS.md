@@ -11,6 +11,6 @@ subtree_prompted: false
 ## Project Notes
 
 - This app lives in the `dawn.academy` monorepo. See the root [`AGENTS.md`](../../AGENTS.md) for workspace-wide commands and conventions.
-- It is deployed to Cloudflare Workers with [Alchemy](https://alchemy.run/cloudflare/frontend/foldkit/), as the `Web` resource (`Cloudflare.Website.Foldkit`) in the single workspace stack at [`../../alchemy.run.ts`](../../alchemy.run.ts). `pnpm nx dev @dawn.academy/web` runs Vite alone; `pnpm dev` at the root runs the whole stack.
+- It is deployed to Cloudflare Workers with [Alchemy](https://alchemy.run/cloudflare/frontend/foldkit/), as the `Web` resource (`Cloudflare.Website.Foldkit`) in the single workspace stack at [`../../alchemy/alchemy.run.ts`](../../alchemy/alchemy.run.ts). `pnpm nx dev @dawn.academy/web` runs Vite alone; `pnpm dev` at the root runs the whole stack.
 - Rendering is client-only (SPA). To switch to SSR/SSG, configure `ssr` in the `foldkit()` plugin in `vite.config.ts`.
 - Formatting follows the workspace `oxfmt` config (single quotes, semicolons), not Foldkit's scaffold defaults.

@@ -14,7 +14,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const server = yield* Server;
     const web = yield* Cloudflare.Website.Foldkit('Web', {
-      rootDir: resolve(import.meta.dirname, 'apps/web'),
+      rootDir: resolve(import.meta.dirname, '../apps/web'),
     });
 
     return {

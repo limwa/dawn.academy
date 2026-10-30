@@ -1,0 +1,18 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "out-tsc/app",
+    "tsBuildInfoFile": "out-tsc/app/tsconfig.app.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["alchemy.run.ts"],
+  "references": [
+    {
+      "path": "../apps/web/tsconfig.app.json"
+    },
+    {
+      "path": "../apps/server/tsconfig.app.json"
+    }
+  ]
+}

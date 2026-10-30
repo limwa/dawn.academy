@@ -1,4 +1,5 @@
 packages:
+  - alchemy
   - apps/*
   - packages/*
 

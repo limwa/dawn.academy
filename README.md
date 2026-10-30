@@ -31,7 +31,7 @@ pnpm nx dev @dawn.academy/web
 | [`@dawn.academy/web`](apps/web)       | [Foldkit](https://foldkit.dev) web app.    |
 | [`@dawn.academy/server`](apps/server) | Cloudflare Worker that serves the backend. |
 
-Both are deployed to Cloudflare Workers by a single [Alchemy](https://alchemy.run) stack, declared in [`alchemy.run.ts`](alchemy.run.ts) at the workspace root ([single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/)).
+Both are deployed to Cloudflare Workers by a single [Alchemy](https://alchemy.run) stack ([single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/)), declared in [`alchemy/alchemy.run.ts`](alchemy/alchemy.run.ts) in the `@dawn.academy/alchemy` package.
 
 ## Development
 
@@ -48,9 +48,6 @@ pnpm test
 pnpm lint
 pnpm typecheck
 
-# Typecheck and lint the root alchemy.run.ts
-pnpm check:stack
-
 # Format, or check formatting
 pnpm format
 pnpm format:check
@@ -58,7 +55,7 @@ pnpm format:check
 
 ### Deploying
 
-All apps are deployed together from the root stack. Alchemy reads Cloudflare credentials from your environment or from `alchemy login`.
+All apps are deployed together from the stack in `alchemy/`. Alchemy reads Cloudflare credentials from your environment or from `alchemy login`.
 
 ```bash
 # `deploy` is also a built-in pnpm command, so use `pnpm run`

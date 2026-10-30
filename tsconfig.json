@@ -10,7 +10,7 @@
       "path": "./apps/web"
     },
     {
-      "path": "./tsconfig.stack.json"
+      "path": "./alchemy"
     }
   ]
 }

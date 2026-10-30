@@ -7,18 +7,19 @@ This repository is a `pnpm` + `Nx` monorepo.
 - `apps/` contains deployable applications:
   - `apps/web/`: Foldkit web app (`Cloudflare.Website.Foldkit`).
   - `apps/server/`: Cloudflare Worker (`Cloudflare.Worker`).
+- `alchemy/` (`@dawn.academy/alchemy`) holds the Alchemy stack that deploys every app.
 - `packages/` is reserved for shared libraries.
 - Root workspace config lives in `nx.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json`.
 - Nix shell files (`flake.nix`, `shell.nix`) provide Node.js and pnpm.
 
 ## Deployment (Alchemy)
 
-All apps deploy from one Alchemy stack in the root `alchemy.run.ts`, following Alchemy's [single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/) layout.
+All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Alchemy's [single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/) layout. The stack is kept in its own `@dawn.academy/alchemy` package rather than at the workspace root, so it is a normal Nx project with inferred `typecheck` and `lint` targets.
 
-- A Worker app defines its Worker class in its own package, with `main: import.meta.url` so the entry resolves relative to the defining file rather than the workspace root. It exports that class through `package.json` `exports`, pointing at the `.ts` source, because Alchemy bundles it and tsc never builds it. The root stack imports it (e.g. `@dawn.academy/server/Server`) and `yield*`s it.
-- Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname`.
-- Add any app the stack imports to the root `package.json` `devDependencies` (`workspace:*`) and to `tsconfig.stack.json` `references`.
-- `alchemy.run.ts` is not part of an Nx project. Use `pnpm check:stack` to typecheck and lint it.
+- A Worker app defines its Worker class in its own package, with `main: import.meta.url` so the entry resolves relative to the defining file rather than the stack's directory. It exports that class through `package.json` `exports`, pointing at the `.ts` source, because Alchemy bundles it and tsc never builds it. The stack imports it (e.g. `@dawn.academy/server/Server`) and `yield*`s it.
+- Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname` (e.g. `resolve(import.meta.dirname, '../apps/web')`).
+- Add every deployed app to `alchemy/package.json` `dependencies` (`workspace:*`), including websites the stack doesn't import, so `nx affected` and the project graph see the dependency. Then run `pnpm nx sync`, which adds the matching TypeScript references to `alchemy/tsconfig.app.json`.
+- Alchemy keeps local state, logs and bundles in `alchemy/.alchemy/`, which is gitignored.
 - Versions are pinned in `pnpm-workspace.yaml` so that a single `effect` version satisfies both Foldkit and Alchemy. Foldkit 0.169 pins `effect` to exactly `4.0.0`. alchemy `2.0.0-beta.84` (the first with `@alchemy.run/cloudflare`) imports `effect/Crypto`, which `effect` 4.1 removed, and Foldkit 0.170 requires 4.1. So alchemy stays on `2.0.0-beta.83`, where Cloudflare is imported from `alchemy/Cloudflare`. The `overrides` keep one copy of `effect` and `@effect/platform-*`. Upgrade Foldkit, `effect` and alchemy together, once an alchemy release supports `effect` 4.1.
 
 ## TypeScript
@@ -33,8 +34,8 @@ All apps deploy from one Alchemy stack in the root `alchemy.run.ts`, following A
 
 - `pnpm install` installs workspace dependencies.
 - `pnpm nx show projects` lists workspace projects.
-- `pnpm dev` runs the whole stack locally (`alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server.
-- `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack. `pnpm deploy` is a built-in pnpm command, so `run` is required.
+- `pnpm dev` runs the whole stack locally (`nx dev @dawn.academy/alchemy`, i.e. `alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server.
+- `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack (`nx deploy|destroy @dawn.academy/alchemy`). `pnpm deploy` is a built-in pnpm command, so `run` is required.
 - `pnpm build`, `pnpm test`, `pnpm lint` and `pnpm typecheck` run the matching target across the workspace.
 - `pnpm nx affected -t lint test build typecheck` runs only what changed.
 - `pnpm format` formats files; `pnpm format:check` checks formatting.
