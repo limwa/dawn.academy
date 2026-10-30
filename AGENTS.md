@@ -1,0 +1,56 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+This repository is a `pnpm` + `Nx` monorepo.
+
+- `apps/` contains deployable applications:
+  - `apps/web/`: Foldkit web app (`Cloudflare.Website.Foldkit`).
+  - `apps/server/`: Cloudflare Worker (`Cloudflare.Worker`).
+- `packages/` is reserved for shared libraries.
+- Root workspace config lives in `nx.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json`.
+- Nix shell files (`flake.nix`, `shell.nix`) provide Node.js and pnpm.
+
+## Deployment (Alchemy)
+
+All apps deploy from one Alchemy stack in the root `alchemy.run.ts`, following Alchemy's [single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/) layout.
+
+- A Worker app defines its Worker class in its own package, with `main: import.meta.url` so the entry resolves relative to the defining file rather than the workspace root. It exports that class through `package.json` `exports`, pointing at the `.ts` source, because Alchemy bundles it and tsc never builds it. The root stack imports it (e.g. `@dawn.academy/server/Server`) and `yield*`s it.
+- Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname`.
+- Add any app the stack imports to the root `package.json` `devDependencies` (`workspace:*`) and to `tsconfig.stack.json` `references`.
+- `alchemy.run.ts` is not part of an Nx project. Use `pnpm check:stack` to typecheck and lint it.
+
+## TypeScript
+
+- Every project is a TypeScript project reference. Add new projects to the root `tsconfig.json` `references`.
+- A project's `tsconfig.json` only references its sub-configs (`tsconfig.app.json` / `tsconfig.lib.json`, `tsconfig.spec.json`, ...). When a project depends on a workspace library, add that library to the matching sub-config's `references`.
+- Libraries expose each public module as a deep import (`@dawn.academy/<lib>/<Module>`) through `package.json` `exports`. Each entry has an `@dawn.academy/source` condition pointing at `src/<Module>.ts`, so workspace consumers resolve the source directly, plus `types`/`import`/`default` conditions pointing at `dist/`. The custom condition is enabled in `tsconfig.base.json`.
+- `typescript` is aliased to `@typescript/typescript6` because Nx's TypeScript plugin needs the JS compiler API. The `tsc` binary comes from `@typescript/native`, an alias for TypeScript 7.
+- Use `moduleResolution: bundler` only for code that Vite bundles (e.g. `apps/web` sources). Elsewhere keep the base `nodenext`. TypeScript 7.0's declaration emit can't name types from pnpm-linked packages such as `alchemy` under `bundler` (TS2883).
+
+## Build, Test, and Development Commands
+
+- `pnpm install` installs workspace dependencies.
+- `pnpm nx show projects` lists workspace projects.
+- `pnpm dev` runs the whole stack locally (`alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server.
+- `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack. `pnpm deploy` is a built-in pnpm command, so `run` is required.
+- `pnpm build`, `pnpm test`, `pnpm lint` and `pnpm typecheck` run the matching target across the workspace.
+- `pnpm nx affected -t lint test build typecheck` runs only what changed.
+- `pnpm format` formats files; `pnpm format:check` checks formatting.
+
+## Coding Style & Naming Conventions
+
+- Language: TypeScript with ESM.
+- Formatting: oxfmt (`singleQuote: true`, sorted imports).
+- Linting: oxlint, with targets inferred by `@nx/oxlint`. Projects can add a nested `.oxlintrc.json` that extends the root config (e.g. `apps/web` adds the Foldkit plugin).
+- Use `import type` for type-only imports.
+
+## Testing Guidelines
+
+- Framework: Vitest, with `*.test.ts` / `*.spec.ts` files next to the source.
+- Foldkit apps test `update` with `foldkit/story` and `view` with `foldkit/scene`.
+
+## Commit & Pull Request Guidelines
+
+- Use conventional commits: `feat: ...`, `fix: ...`, `ci: ...`, `release: ...`.
+- Add a changeset (`pnpm changeset`) for user-facing changes.

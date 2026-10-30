@@ -1,0 +1,15 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config/schema.json",
+  "changelog": ["@changesets/changelog-github", { "repo": "limwa/dawn.academy" }],
+  "access": "restricted",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "commit": false,
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  },
+  "fixed": [],
+  "ignore": [],
+  "linked": []
+}

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+env:
+  NX_NO_CLOUD: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+
+    # The changesets release PR only bumps versions and changelogs
+    if: github.head_ref != 'changeset-release/main'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: nrwl/nx-set-shas@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm nx sync:check
+
+      - run: pnpm nx affected -t lint test build typecheck
+
+      # The root alchemy.run.ts is not part of any Nx project
+      - run: pnpm check:stack
+
+  check-formatting:
+    name: Check formatting
+    runs-on: ubuntu-latest
+
+    if: github.head_ref != 'changeset-release/main'
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm format:check

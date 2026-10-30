@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "sortImports": {},
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/dist",
+    "**/out-tsc",
+    "**/test-output",
+    "**/.alchemy",
+    ".nx/cache",
+    ".nx/workspace-data",
+    "pnpm-lock.yaml",
+    "**/CHANGELOG.md",
+    "**/FOLDKIT.md"
+  ]
+}
