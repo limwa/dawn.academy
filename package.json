@@ -21,7 +21,6 @@
     "node": ">=24"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "catalog:",
     "@changesets/changelog-github": "catalog:",
     "@changesets/cli": "catalog:",
     "@dawn.academy/server": "workspace:*",

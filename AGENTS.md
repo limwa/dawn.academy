@@ -19,6 +19,7 @@ All apps deploy from one Alchemy stack in the root `alchemy.run.ts`, following A
 - Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname`.
 - Add any app the stack imports to the root `package.json` `devDependencies` (`workspace:*`) and to `tsconfig.stack.json` `references`.
 - `alchemy.run.ts` is not part of an Nx project. Use `pnpm check:stack` to typecheck and lint it.
+- Versions are pinned in `pnpm-workspace.yaml` so that a single `effect` version satisfies both Foldkit and Alchemy. Foldkit 0.169 pins `effect` to exactly `4.0.0`. alchemy `2.0.0-beta.84` (the first with `@alchemy.run/cloudflare`) imports `effect/Crypto`, which `effect` 4.1 removed, and Foldkit 0.170 requires 4.1. So alchemy stays on `2.0.0-beta.83`, where Cloudflare is imported from `alchemy/Cloudflare`. The `overrides` keep one copy of `effect` and `@effect/platform-*`. Upgrade Foldkit, `effect` and alchemy together, once an alchemy release supports `effect` 4.1.
 
 ## TypeScript
 
