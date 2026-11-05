@@ -12,24 +12,25 @@ allowBuilds:
   workerd: true
 
 catalog:
-  '@alchemy.run/frontend-frameworks': 2.0.0-beta.83
+  '@alchemy.run/cloudflare': 2.0.0-beta.85
+  '@alchemy.run/frontend-frameworks': 2.0.0-beta.85
   '@changesets/changelog-github': ^1.0.1
   '@changesets/cli': ^3.0.3
-  '@effect/platform-browser': 4.0.0
-  '@foldkit/devtools': 0.169.0
+  '@effect/platform-browser': ~4.1.2
+  '@foldkit/devtools': 0.170.0
   '@foldkit/oxlint-plugin': 0.15.4
-  '@foldkit/ui': 0.169.0
-  '@foldkit/vite-plugin': 0.28.0
+  '@foldkit/ui': 0.170.0
+  '@foldkit/vite-plugin': 0.29.0
   '@nx/js': 24.0.2
   '@nx/oxlint': 24.0.2
   '@nx/vitest': 24.0.2
   '@tailwindcss/vite': ^4.3.3
   '@types/node': ^24.0.0
   '@typescript/native': npm:typescript@^7.0.2
-  alchemy: 2.0.0-beta.83
+  alchemy: 2.0.0-beta.85
   astro: ^7.4.0
-  effect: 4.0.0
-  foldkit: 0.169.0
+  effect: ~4.1.2
+  foldkit: 0.170.0
   happy-dom: ^20.14.5
   nx: 24.0.2
   oxfmt: ^0.75.0
@@ -39,10 +40,5 @@ catalog:
   vite: ^8.3.5
   vitest: ^5.0.2
 
-overrides:
-  '@effect/platform-browser': 4.0.0
-  '@effect/platform-node': 4.0.0
-  '@effect/platform-node-shared': 4.0.0
-  effect: 4.0.0
 minimumReleaseAgeExclude:
   - '@foldkit/oxlint-plugin@0.15.4'

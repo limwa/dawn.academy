@@ -9,6 +9,7 @@
     "./Server": "./src/Server.ts"
   },
   "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },

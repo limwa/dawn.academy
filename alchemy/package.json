@@ -10,6 +10,7 @@
     "destroy": "alchemy destroy"
   },
   "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@alchemy.run/frontend-frameworks": "catalog:",
     "@dawn.academy/marketing": "workspace:*",
     "@dawn.academy/server": "workspace:*",
