@@ -12,9 +12,14 @@ export default Alchemy.Stack(
     state: Cloudflare.state(),
   },
   Effect.gen(function* () {
+    const stage = yield* Alchemy.Stage;
+    const isProduction = stage === 'prod';
+
     const server = yield* Server;
     const web = yield* Cloudflare.Website.Foldkit('Web', {
       rootDir: resolve(import.meta.dirname, '../apps/web'),
+      // Leave `domain` unset on other stages: `null` would detach custom domains.
+      ...(isProduction && { domain: 'app.dawn.academy' }),
     });
 
     return {

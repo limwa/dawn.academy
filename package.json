@@ -6,6 +6,7 @@
   "scripts": {
     "nx": "nx",
     "dev": "nx dev @dawn.academy/alchemy",
+    "plan": "nx plan @dawn.academy/alchemy",
     "deploy": "nx deploy @dawn.academy/alchemy",
     "destroy": "nx destroy @dawn.academy/alchemy",
     "build": "nx run-many -t build",

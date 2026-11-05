@@ -20,6 +20,7 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 - Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname` (e.g. `resolve(import.meta.dirname, '../apps/web')`).
 - Add every deployed app to `alchemy/package.json` `dependencies` (`workspace:*`), including websites the stack doesn't import, so `nx affected` and the project graph see the dependency. Then run `pnpm nx sync`, which adds the matching TypeScript references to `alchemy/tsconfig.app.json`.
 - Alchemy keeps local state, logs and bundles in `alchemy/.alchemy/`, which is gitignored.
+- Stages: `prod` is production. `alchemy dev` defaults to `dev_$USER` and `alchemy deploy` to `live_$USER`. Production-only settings branch on `yield* Alchemy.Stage`. On `prod`, the web app is served at `app.dawn.academy`, and the `dawn.academy` zone must exist in the Cloudflare account. Other stages leave `domain` unset; passing `null` would detach every custom domain.
 - Versions are pinned in `pnpm-workspace.yaml` so that a single `effect` version satisfies both Foldkit and Alchemy. Foldkit 0.169 pins `effect` to exactly `4.0.0`. alchemy `2.0.0-beta.84` (the first with `@alchemy.run/cloudflare`) imports `effect/Crypto`, which `effect` 4.1 removed, and Foldkit 0.170 requires 4.1. So alchemy stays on `2.0.0-beta.83`, where Cloudflare is imported from `alchemy/Cloudflare`. The `overrides` keep one copy of `effect` and `@effect/platform-*`. Upgrade Foldkit, `effect` and alchemy together, once an alchemy release supports `effect` 4.1.
 
 ## TypeScript
@@ -35,7 +36,7 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 - `pnpm install` installs workspace dependencies.
 - `pnpm nx show projects` lists workspace projects.
 - `pnpm dev` runs the whole stack locally (`nx dev @dawn.academy/alchemy`, i.e. `alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server.
-- `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack (`nx deploy|destroy @dawn.academy/alchemy`). `pnpm deploy` is a built-in pnpm command, so `run` is required.
+- `pnpm plan` previews changes, and `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack (`nx plan|deploy|destroy @dawn.academy/alchemy`). `pnpm deploy` is a built-in pnpm command, so `run` is required. Extra flags are passed through to Alchemy, e.g. `pnpm plan --stage prod`.
 - `pnpm build`, `pnpm test`, `pnpm lint` and `pnpm typecheck` run the matching target across the workspace.
 - `pnpm nx affected -t lint test build typecheck` runs only what changed.
 - `pnpm format` formats files; `pnpm format:check` checks formatting.

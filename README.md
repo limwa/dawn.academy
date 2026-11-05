@@ -58,9 +58,19 @@ pnpm format:check
 All apps are deployed together from the stack in `alchemy/`. Alchemy reads Cloudflare credentials from your environment or from `alchemy login`.
 
 ```bash
+# Preview changes
+pnpm plan
+
 # `deploy` is also a built-in pnpm command, so use `pnpm run`
 pnpm run deploy
 pnpm run destroy
+```
+
+Without `--stage`, Alchemy deploys to a personal `live_$USER` stage. Production is the `prod` stage, where the web app is served at [app.dawn.academy](https://app.dawn.academy):
+
+```bash
+pnpm plan --stage prod
+pnpm run deploy --stage prod
 ```
 
 ## Releasing

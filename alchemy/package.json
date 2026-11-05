@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "alchemy dev",
+    "plan": "alchemy plan",
     "deploy": "alchemy deploy",
     "destroy": "alchemy destroy"
   },
@@ -21,6 +22,9 @@
     "targets": {
       "dev": {
         "continuous": true
+      },
+      "plan": {
+        "cache": false
       },
       "deploy": {
         "cache": false
