@@ -26,6 +26,7 @@ export default Alchemy.Stack(
       rootDir: resolve(import.meta.dirname, '../apps/marketing'),
       // Prerender every page and deploy assets only: no Worker code runs.
       astro: { output: 'static' },
+      ...(isProduction && { domain: 'www.dawn.academy' }),
     });
 
     return {
