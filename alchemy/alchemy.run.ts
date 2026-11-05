@@ -22,7 +22,14 @@ export default Alchemy.Stack(
       ...(isProduction && { domain: 'app.dawn.academy' }),
     });
 
+    const marketing = yield* Cloudflare.Website.Astro('Marketing', {
+      rootDir: resolve(import.meta.dirname, '../apps/marketing'),
+      // Prerender every page and deploy assets only: no Worker code runs.
+      astro: { output: 'static' },
+    });
+
     return {
+      marketingUrl: marketing.url.as<string>(),
       serverUrl: server.url.as<string>(),
       webUrl: web.url.as<string>(),
     };

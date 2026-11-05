@@ -5,6 +5,7 @@
 This repository is a `pnpm` + `Nx` monorepo.
 
 - `apps/` contains deployable applications:
+  - `apps/marketing/`: Astro marketing site (`Cloudflare.Website.Astro`).
   - `apps/web/`: Foldkit web app (`Cloudflare.Website.Foldkit`).
   - `apps/server/`: Cloudflare Worker (`Cloudflare.Worker`).
 - `alchemy/` (`@dawn.academy/alchemy`) holds the Alchemy stack that deploys every app.
@@ -18,6 +19,7 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 
 - A Worker app defines its Worker class in its own package, with `main: import.meta.url` so the entry resolves relative to the defining file rather than the stack's directory. It exports that class through `package.json` `exports`, pointing at the `.ts` source, because Alchemy bundles it and tsc never builds it. The stack imports it (e.g. `@dawn.academy/server/Server`) and `yield*`s it.
 - Websites are declared directly in the stack, with `rootDir` anchored on `import.meta.dirname` (e.g. `resolve(import.meta.dirname, '../apps/web')`).
+- `Cloudflare.Website.Astro` builds with Alchemy's Cloudflare adapter from `@alchemy.run/frontend-frameworks`, which Alchemy injects. Don't add an adapter to `astro.config.ts`. The package has to be installed both in `alchemy/` (Alchemy imports it, and it needs `astro` as a peer) and in `apps/marketing/` (Astro's Vite resolves the adapter entrypoints from the app's root). The marketing site is built with `output: 'static'`, so it deploys assets only and no Worker code runs.
 - Add every deployed app to `alchemy/package.json` `dependencies` (`workspace:*`), including websites the stack doesn't import, so `nx affected` and the project graph see the dependency. Then run `pnpm nx sync`, which adds the matching TypeScript references to `alchemy/tsconfig.app.json`.
 - Alchemy keeps local state, logs and bundles in `alchemy/.alchemy/`, which is gitignored.
 - Stages: `prod` is production. `alchemy dev` defaults to `dev_$USER` and `alchemy deploy` to `live_$USER`. Production-only settings branch on `yield* Alchemy.Stage`. On `prod`, the web app is served at `app.dawn.academy`, and the `dawn.academy` zone must exist in the Cloudflare account. Other stages leave `domain` unset; passing `null` would detach every custom domain.
@@ -35,7 +37,7 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 
 - `pnpm install` installs workspace dependencies.
 - `pnpm nx show projects` lists workspace projects.
-- `pnpm dev` runs the whole stack locally (`nx dev @dawn.academy/alchemy`, i.e. `alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server.
+- `pnpm dev` runs the whole stack locally (`nx dev @dawn.academy/alchemy`, i.e. `alchemy dev`). `pnpm nx dev @dawn.academy/web` runs only the web app's Vite dev server, and `pnpm nx dev @dawn.academy/marketing` runs only the marketing site's `astro dev`.
 - `pnpm plan` previews changes, and `pnpm run deploy` / `pnpm run destroy` deploys or tears down the stack (`nx plan|deploy|destroy @dawn.academy/alchemy`). `pnpm deploy` is a built-in pnpm command, so `run` is required. Extra flags are passed through to Alchemy, e.g. `pnpm plan --stage prod`.
 - `pnpm build`, `pnpm test`, `pnpm lint` and `pnpm typecheck` run the matching target across the workspace.
 - `pnpm nx affected -t lint test build typecheck` runs only what changed.

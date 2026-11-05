@@ -20,18 +20,20 @@ pnpm install
 # Run the whole stack locally (alchemy dev)
 pnpm dev
 
-# Or run only the web app's Vite dev server
+# Or run a single app's dev server
 pnpm nx dev @dawn.academy/web
+pnpm nx dev @dawn.academy/marketing
 ```
 
 ## Projects
 
-| Project                               | Description                                |
-| ------------------------------------- | ------------------------------------------ |
-| [`@dawn.academy/web`](apps/web)       | [Foldkit](https://foldkit.dev) web app.    |
-| [`@dawn.academy/server`](apps/server) | Cloudflare Worker that serves the backend. |
+| Project                                     | Description                                  |
+| ------------------------------------------- | -------------------------------------------- |
+| [`@dawn.academy/marketing`](apps/marketing) | [Astro](https://astro.build) marketing site. |
+| [`@dawn.academy/web`](apps/web)             | [Foldkit](https://foldkit.dev) web app.      |
+| [`@dawn.academy/server`](apps/server)       | Cloudflare Worker that serves the backend.   |
 
-Both are deployed to Cloudflare Workers by a single [Alchemy](https://alchemy.run) stack ([single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/)), declared in [`alchemy/alchemy.run.ts`](alchemy/alchemy.run.ts) in the `@dawn.academy/alchemy` package.
+All are deployed to Cloudflare Workers by a single [Alchemy](https://alchemy.run) stack ([single-stack monorepo](https://alchemy.run/project-structure/monorepo-single-stack/)), declared in [`alchemy/alchemy.run.ts`](alchemy/alchemy.run.ts) in the `@dawn.academy/alchemy` package.
 
 ## Development
 

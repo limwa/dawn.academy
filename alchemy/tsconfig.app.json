@@ -12,6 +12,9 @@
       "path": "../apps/web/tsconfig.app.json"
     },
     {
+      "path": "../apps/marketing/tsconfig.app.json"
+    },
+    {
       "path": "../apps/server/tsconfig.app.json"
     }
   ]

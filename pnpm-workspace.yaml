@@ -7,10 +7,12 @@ catalogMode: prefer
 cleanupUnusedCatalogs: true
 
 allowBuilds:
+  esbuild: true
   nx: true
   workerd: true
 
 catalog:
+  '@alchemy.run/frontend-frameworks': 2.0.0-beta.83
   '@changesets/changelog-github': ^1.0.1
   '@changesets/cli': ^3.0.3
   '@effect/platform-browser': 4.0.0
@@ -25,6 +27,7 @@ catalog:
   '@types/node': ^24.0.0
   '@typescript/native': npm:typescript@^7.0.2
   alchemy: 2.0.0-beta.83
+  astro: ^7.4.0
   effect: 4.0.0
   foldkit: 0.169.0
   happy-dom: ^20.14.5
