@@ -2,7 +2,7 @@
 
 Research for [issue #4](https://github.com/limwa/dawn.academy/issues/4), a child of the map [issue #3](https://github.com/limwa/dawn.academy/issues/3). Facts and trade-offs only. It does not pick an option.
 
-- Pinned versions: `alchemy`, `@alchemy.run/cloudflare` and `@alchemy.run/cloudflare-runtime` are all `2.0.0-beta.85` (`pnpm-workspace.yaml` catalog, confirmed in each installed `package.json`).
+- Pinned versions: `alchemy` and `@alchemy.run/cloudflare` are `2.0.0-beta.85` (`pnpm-workspace.yaml` catalog, confirmed in each installed `package.json`). `@alchemy.run/cloudflare` depends on `@alchemy.run/cloudflare-runtime` at exactly `2.0.0-beta.85`.
 - Cloudflare documentation was read on 2026-11-14. Numbers are as the pages stated them that day.
 - Alchemy source paths below are relative to the installed `@alchemy.run/cloudflare` package (`src/…`).
 - Nothing was run. Every statement about `alchemy dev` is read from source, not observed.
@@ -15,7 +15,7 @@ A full poll is 100 × 288 = 28,800 availabilities. Three states need 2 bits, so 
 
 The storage shape decides what one operation costs:
 
-| Shape | Writes per response submitted | Units read to load a full poll |
+| Shape | Writes per response written | Units read to load a full poll |
 | --- | --- | --- |
 | One row per availability | 288 rows (more with secondary indexes) | 28,800 rows |
 | One row or key per response | 1 | up to 100 |
@@ -74,13 +74,13 @@ From [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [D1 
 
 Against the workload:
 
-- One row per availability: a response is 288 rows written, so the free tier covers about 347 submissions per day (100,000 ÷ 288) before any index. Loading a poll reads 28,800 rows, so about 173 full loads per day (5,000,000 ÷ 28,800). A 288-row insert does not fit one statement under the 100-parameter limit, so it needs a batch of several statements or a JSON-driven insert.
-- One row per response: 1 row written per submission and up to 100 rows read per poll load. The free tier covers about 100,000 submissions and 50,000 full loads per day.
-- One row per poll: 1 row read per load. Each submission rewrites the shared row, so two players submitting at once must be merged in SQL (a single statement or a batch), not in Worker code.
+- One row per availability: a response is 288 rows written, so the free tier covers about 347 response writes per day (100,000 ÷ 288) before any index. Loading a poll reads 28,800 rows, so about 173 full loads per day (5,000,000 ÷ 28,800). A 288-row insert does not fit one statement under the 100-parameter limit, so it needs a batch of several statements or a JSON-driven insert.
+- One row per response: 1 row written per response write and up to 100 rows read per poll load. The free tier covers about 100,000 response writes and 50,000 full loads per day.
+- One row per poll: 1 row read per load. Each response write rewrites the shared row, so two players responding at once must be merged in SQL (a single statement or a batch), not in Worker code.
 
 ### Expiry and deletion
 
-D1 has no per-row expiry. Rows go away when a query deletes them, so expiry needs either a check at read time or a scheduled job. `src/Workers/CronEventSource.ts` provides Cron Triggers for Effect Workers. Deleting a poll is a `DELETE` over its rows, which counts as rows written per the pricing page's definition. Time Travel keeps 7 days of restore history on Free and 30 on Paid.
+D1 has no per-row expiry. Rows go away when a query deletes them, so expiry needs either a check at read time or a scheduled job. `src/Workers/CronEventSource.ts` provides Cron Triggers for Effect Workers. Deleting a poll is a `DELETE` over its rows. The D1 pricing page does not say how deletes are counted. The Durable Objects pricing page says deletes count as rows written and that its row rates match D1's. Time Travel keeps 7 days of restore history on Free and 30 on Paid.
 
 ### Under `alchemy dev`
 
@@ -106,14 +106,14 @@ D1 has no per-row expiry. Rows go away when a query deletes them, so expiry need
 - `state.storage` (`src/Workers/DurableObjectStorage.ts`) offers key-value `get`, `put`, `delete`, `list`, `deleteAll`; `sql.exec(query, ...bindings)` returning a cursor with `toArray()`, `one()`, `next()`, and usable as a `Stream`; `transaction(effect)`; and alarms.
 - Storage methods have a `never` error channel. `transaction` can fail with `DurableObjectStorageError` and rolls back on typed failure, defect or interruption. On SQLite-backed storage "SQL, KV, and alarm writes to this storage commit together".
 - `Cloudflare.SqlMigrations("./dir")` captures `.sql` files at construction and `migrations.apply()` runs the pending ones when an instance starts. Each instance has its own database, so a schema change reaches a poll's object the next time that object starts. Paths are "relative to the directory where Alchemy runs, not this module", so `alchemy/` again.
-- No `@effect/sql` `SqlClient` wrapper for Durable Object SQLite ships in this version: `src/D1/SQL.ts` is the only file in the package that references `SqlClient`. The doc comments mention `Drizzle.DurableObject` from `@alchemy.run/drizzle`, which is not installed.
+- No `@effect/sql` `SqlClient` wrapper for Durable Object SQLite ships in `@alchemy.run/cloudflare` at this version: `src/D1/SQL.ts` is the only file in the package that references `SqlClient`. Other `@alchemy.run/*` packages were not searched. The doc comments mention `Drizzle.DurableObject` from `@alchemy.run/drizzle`, which is not installed.
 - Redeploys reach a busy object late: it "keeps running its previous code for up to about 5 minutes", and a new Worker calling a method only the new code has fails with `RpcCallError`. The doc comment advises backward-compatible RPC changes. `codeUpdateStrategy` on the Worker changes the delay.
 
 ### Consistency
 
 - "Durable Objects are single-threaded and cooperatively multi-tasked", each "has a globally-unique name", and storage is "private to its unique instance". ([what are Durable Objects](https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/))
 - Cloudflare's storage comparison describes "strict serializability" for Durable Objects. ([storage options](https://developers.cloudflare.com/workers/platform/storage-options/))
-- With one object per poll, every read and write for that poll passes through one single-threaded instance, so two players submitting at once are ordered rather than racing.
+- With one object per poll, every read and write for that poll passes through one single-threaded instance, so two players responding at once are ordered rather than racing.
 - An object is created "geographically close to where it is first requested" and stays there. A `locationHint` only applies at creation.
 - Data is spread over many objects. Anything across polls (listing polls, counting them, sweeping old ones) has no query to run and needs a separate index, or each object looking after itself.
 
@@ -138,7 +138,7 @@ From [Durable Objects pricing](https://developers.cloudflare.com/durable-objects
 - The limits page's table gives 5 GB of free storage per account while its FAQ says 1 GB. The pages disagree.
 - The pricing page still describes SQLite storage billing as starting "in January 2026" in the future tense, so it does not confirm that storage billing is live.
 
-Against the workload, the row arithmetic is the same as D1's for each shape, because the row quotas are the same numbers. The extra meters are the request and duration quotas: every poll load or submission that reaches the object is one of the 100,000 free daily Durable Object requests.
+Against the workload, the row arithmetic is the same as D1's for each shape, because the row quotas are the same numbers. The extra meters are the request and duration quotas: every poll load or response write that reaches the object is one of the 100,000 free daily Durable Object requests.
 
 ### Expiry and deletion
 
@@ -163,14 +163,14 @@ Each object has one native alarm. Alchemy layers named, payload-carrying schedul
 
 - Read client: `get(key)` with `"text"`, `"json"`, `"arrayBuffer"` or `"stream"`, `get([keys])` returning a `Map`, `getWithMetadata`, `list(options)`, and `raw` (`src/KV/ReadNamespace.ts`).
 - Write client: `put(key, value, options?)` and `delete(key)` (`src/KV/WriteNamespace.ts`). `options` is the native `KVNamespacePutOptions`, which carries expiry and metadata.
-- Every method fails with a typed `NamespaceError`. KV is the only one of the three whose client has a typed error channel.
+- Every method fails with a typed `NamespaceError`, where D1's executors and Durable Object storage calls other than `transaction` are typed `never`.
 
 ### Consistency
 
 - "KV achieves high performance by being eventually-consistent." "Changes may take up to 60 seconds or more to be visible in other global network locations". ([how KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/))
 - A write is usually visible at once in the location that made it, but "this is not guaranteed and therefore it is not advised to rely on this behaviour". A player who corrects a response and reloads can be shown the old one.
 - "Negative lookups indicating that the key does not exist are also cached", so a poll that was just created can look missing from another location for the same period.
-- "If concurrent writes are made to the same key, the last write will take precedence." ([write key-value pairs](https://developers.cloudflare.com/kv/api/write-key-value-pairs/)) With one value per poll, two players submitting at once is a read-modify-write race and one response is lost. One key per response avoids writing a shared key.
+- "If concurrent writes are made to the same key, the last write will take precedence." ([write key-value pairs](https://developers.cloudflare.com/kv/api/write-key-value-pairs/)) With one value per poll, two players responding at once is a read-modify-write race and one response is lost. One key per response avoids writing a shared key.
 - KV is "not ideal for applications where you need support for atomic operations". The same page suggests sending all writes for a key through a Durable Object when ordering matters.
 
 ### Limits and free tier
@@ -190,7 +190,7 @@ From [KV limits](https://developers.cloudflare.com/kv/platform/limits/) and [KV 
 
 Against the workload:
 
-- The free tier allows 1,000 writes per day across the whole app. Creating a poll and every response submission or correction each take at least one. That is fewer than 10 polls' worth of responses per day at 100 players each.
+- The free tier allows 1,000 writes per day across the whole app. Creating a poll and every response written or corrected each take at least one. That is fewer than 10 polls' worth of responses per day at 100 players each.
 - One key per response: loading a poll needs up to 100 values. Whether a multi-key `get` is billed as one read or as one per key was not established from the pages read. It counts as one operation towards the per-invocation limit.
 - One value per poll: 1 read per load, with the lost-update race above and the 1 write per second per key limit shared by all of a poll's players.
 
@@ -211,12 +211,12 @@ KV has native expiry: `expiration` (absolute) or `expirationTtl` (relative, "The
 | Schema | Migrations directory applied on deploy | Migrations applied by each object on start, or none with key-value methods | None |
 | Client error channel | `never` (defects) | `never`, except `transaction` | Typed `NamespaceError` |
 | Effect SQL client shipped | Yes, `D1/SQL` over `@effect/sql-d1` | No | Not applicable |
-| Concurrent submissions to one poll | Ordered by the single primary; multi-statement atomicity through `batch()` | Ordered by the single-threaded object | Last write wins on a shared key |
+| Concurrent responses to one poll | Ordered by the single primary; multi-statement atomicity through `batch()` | Ordered by the single-threaded object | Last write wins on a shared key |
 | Read after own write | From the primary, unless replicas are enabled | Yes | Not guaranteed |
 | Queries across polls | Yes, one database | No, one object per poll | `list` by key prefix only |
 | Location | One primary for all polls | Per object, near its first request | Global, cached per location |
 | Native expiry | No | Alarms + `deleteAll()` | `expirationTtl`, per key |
-| Tightest free daily quota for this workload | 100,000 rows written | 100,000 rows written and 100,000 object requests | 1,000 writes |
+| Free daily write quota | 100,000 rows written | 100,000 rows written | 1,000 keys written |
 | Local data under `alchemy dev` | `.alchemy/local/d1`, migrations applied | Local workerd with SQL storage | `.alchemy/local/kv` |
 
 The options are not exclusive. A Durable Object can bind D1 or KV in its outer Effect (the doc examples bind `Cloudflare.D1.QueryDatabase` inside one), and Cloudflare's KV page describes routing a key's writes through a Durable Object.
@@ -224,6 +224,9 @@ The options are not exclusive. A Durable Object can bind D1 or KV in its outer E
 ## Not established
 
 - Nothing was deployed or run, so no claim here was observed in `alchemy dev` or on Cloudflare.
+- The Cloudflare pages were read through a summarising fetch, so quoted fragments are as that tool relayed them.
+- What this repo's class-style Worker (`Cloudflare.Worker<Server>()(…)` in `apps/server`) needs, beyond yielding the class, to host an inline Durable Object.
+- That the stack runs with `alchemy/` as its working directory is inferred from the `alchemy` package's scripts and AGENTS.md.
 - The directory where local Durable Object data is stored.
 - Whether SQLite storage billing for Durable Objects is live, and whether the free storage cap is 1 GB or 5 GB.
 - How a multi-key KV `get` is billed.
