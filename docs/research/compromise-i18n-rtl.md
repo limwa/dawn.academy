@@ -60,13 +60,13 @@ Model fields must be Schema types (`apps/web/FOLDKIT.md`, "Project Conventions")
 
 No file in `@foldkit/ui` 0.170.0 reads the text direction. Specific findings:
 
-| Component | Behaviour in the installed code | Effect in an RTL page |
-| --- | --- | --- |
-| Slider | `keyToDirection` maps ArrowRight and ArrowUp to increment (`@foldkit/ui/dist/slider/index.js` line 240). Thumb and filled track are positioned with physical `left` (lines 245 to 296). Pointer value is `clientX - trackRect.left` (lines 186 to 207). | The slider stays left-to-right: minimum on the left, ArrowRight increases. It is self-consistent but does not mirror. |
-| Tabs, RadioGroup | Horizontal orientation fixes `nextKey: 'ArrowRight'`, `previousKey: 'ArrowLeft'` (`tabs/index.js` lines 92 to 93, `radioGroup/index.js` lines 97 to 98). | The tab list lays out right-to-left through CSS, but ArrowRight still moves to the next tab, which is now visually to the left. |
-| Anchor (popover, menu, combobox positioning) | Placements are physical: `top`, `right`, `bottom`, `left`, with `-start` and `-end` suffixes. It uses `@floating-ui/dom`. | Not verified whether `-start` follows direction. Test before relying on it. |
-| Calendar, DatePicker | Default aria-labels are English (`calendar/index.js` lines 475 to 477, 600). All are overridable through `ViewLabels` (`calendar/index.d.ts`, from line 607), and names come from `LocaleConfig`. | Translatable, with work. |
-| Combobox | `inputPlaceholder`, `ariaLabel` and `ariaLabelledBy` are supplied by the app (`combobox/shared.d.ts` lines 404, 445, 446). I found no hardcoded English. | The roster picker's text is fully the app's. |
+| Component                                    | Behaviour in the installed code                                                                                                                                                                                                                         | Effect in an RTL page                                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Slider                                       | `keyToDirection` maps ArrowRight and ArrowUp to increment (`@foldkit/ui/dist/slider/index.js` line 240). Thumb and filled track are positioned with physical `left` (lines 245 to 296). Pointer value is `clientX - trackRect.left` (lines 186 to 207). | The slider stays left-to-right: minimum on the left, ArrowRight increases. It is self-consistent but does not mirror.           |
+| Tabs, RadioGroup                             | Horizontal orientation fixes `nextKey: 'ArrowRight'`, `previousKey: 'ArrowLeft'` (`tabs/index.js` lines 92 to 93, `radioGroup/index.js` lines 97 to 98).                                                                                                | The tab list lays out right-to-left through CSS, but ArrowRight still moves to the next tab, which is now visually to the left. |
+| Anchor (popover, menu, combobox positioning) | Placements are physical: `top`, `right`, `bottom`, `left`, with `-start` and `-end` suffixes. It uses `@floating-ui/dom`.                                                                                                                               | Not verified whether `-start` follows direction. Test before relying on it.                                                     |
+| Calendar, DatePicker                         | Default aria-labels are English (`calendar/index.js` lines 475 to 477, 600). All are overridable through `ViewLabels` (`calendar/index.d.ts`, from line 607), and names come from `LocaleConfig`.                                                       | Translatable, with work.                                                                                                        |
+| Combobox                                     | `inputPlaceholder`, `ariaLabel` and `ariaLabelledBy` are supplied by the app (`combobox/shared.d.ts` lines 404, 445, 446). I found no hardcoded English.                                                                                                | The roster picker's text is fully the app's.                                                                                    |
 
 ## 2. Ways to translate strings
 
@@ -76,17 +76,17 @@ No file in `@foldkit/ui` 0.170.0 reads the text direction. Specific findings:
 - **Type safety.** Does TypeScript reject a missing key, a missing translation or a wrong parameter?
 - **Bundle cost, measured.** For each library I wrote the same three messages (one plain, one with a parameter, one plural using every plural category of the language) in all eight languages, all bundled statically. I bundled with esbuild 0.28.2 (`--bundle --minify --format=esm`, browser, ES2022), ran the output to confirm it rendered the Russian plural for 5, and gzipped at level 9. The catalogue is tiny on purpose, so the figures are close to each library's fixed runtime cost. The hand-rolled row shows the cost of the catalogue itself.
 
-| Option | Version (npm, 2026-11-14) | Minified | Gzip | Locale passed explicitly | Type checking |
-| --- | --- | --- | --- | --- | --- |
-| Hand-rolled TypeScript catalogue with `Intl.PluralRules` | none | 1.5 kB | 0.45 kB | Yes | Full, by the compiler |
-| `@messageformat/core`, compiled at build time | 3.4.1 | 2.7 kB | 0.81 kB | Yes (`catalog[locale].key(params)`) | None found in the package docs |
-| `typesafe-i18n` | 5.27.1 (published 2026-02-11) | 3.1 kB | 1.4 kB | Yes (`i18nObject(locale, ...)`) | Generated types |
-| `@lingui/core` with precompiled catalogues | 6.12.0 | 7.2 kB | 2.8 kB | Through an instance (`activate`, or one instance per locale) | Not verified |
-| `@fluent/bundle` | 0.19.1 (published 2025-04-02) | 12.7 kB | 4.4 kB | Yes (one bundle per locale) | None |
-| Paraglide (`@inlang/paraglide-js`) | 3.2.2 | 13.8 kB | 4.9 kB | Yes (`m.key(params, { locale })`) | Generated `.d.ts` per message |
-| `messageformat` (Unicode MessageFormat 2) | 4.1.0 | 24.4 kB | 7.9 kB | Yes (constructor argument) | None |
-| `intl-messageformat` (FormatJS), parsing at runtime | 12.1.5 | 34.8 kB | 10.2 kB | Yes (constructor argument) | None |
-| `i18next` | 27.1.1 | 50.4 kB | 16.1 kB | Yes (`getFixedT(locale)`) after a global `init` | Through type augmentation (per its docs, not verified here) |
+| Option                                                   | Version (npm, 2026-11-14)     | Minified | Gzip    | Locale passed explicitly                                     | Type checking                                               |
+| -------------------------------------------------------- | ----------------------------- | -------- | ------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| Hand-rolled TypeScript catalogue with `Intl.PluralRules` | none                          | 1.5 kB   | 0.45 kB | Yes                                                          | Full, by the compiler                                       |
+| `@messageformat/core`, compiled at build time            | 3.4.1                         | 2.7 kB   | 0.81 kB | Yes (`catalog[locale].key(params)`)                          | None found in the package docs                              |
+| `typesafe-i18n`                                          | 5.27.1 (published 2026-02-11) | 3.1 kB   | 1.4 kB  | Yes (`i18nObject(locale, ...)`)                              | Generated types                                             |
+| `@lingui/core` with precompiled catalogues               | 6.12.0                        | 7.2 kB   | 2.8 kB  | Through an instance (`activate`, or one instance per locale) | Not verified                                                |
+| `@fluent/bundle`                                         | 0.19.1 (published 2025-04-02) | 12.7 kB  | 4.4 kB  | Yes (one bundle per locale)                                  | None                                                        |
+| Paraglide (`@inlang/paraglide-js`)                       | 3.2.2                         | 13.8 kB  | 4.9 kB  | Yes (`m.key(params, { locale })`)                            | Generated `.d.ts` per message                               |
+| `messageformat` (Unicode MessageFormat 2)                | 4.1.0                         | 24.4 kB  | 7.9 kB  | Yes (constructor argument)                                   | None                                                        |
+| `intl-messageformat` (FormatJS), parsing at runtime      | 12.1.5                        | 34.8 kB  | 10.2 kB | Yes (constructor argument)                                   | None                                                        |
+| `i18next`                                                | 27.1.1                        | 50.4 kB  | 16.1 kB | Yes (`getFixedT(locale)`) after a global `init`              | Through type augmentation (per its docs, not verified here) |
 
 Caveats on the numbers:
 
@@ -182,11 +182,11 @@ Primary guidance found:
 
 Neither source names a day timeline specifically. The options for the availability input:
 
-| Option | For | Against |
-| --- | --- | --- |
+| Option                                                                           | For                                                                                                                                                             | Against                                                                                                                                     |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mirror a horizontal timeline in Arabic (00:00 on the right, time flows leftward) | Matches the platform convention for sliders and progress, and matches native range inputs. Falls out of logical CSS if the timeline is built with flex or grid. | Custom drag maths, canvas drawing and `@foldkit/ui` Slider do not mirror on their own. Each needs direction-aware code and its own testing. |
-| Keep the timeline left-to-right in every language (wrap it in `dir="ltr"`) | One code path for pointer maths and keyboard. Works with `@foldkit/ui` Slider as shipped. | Goes against the platform convention for progress-like controls. Arabic readers get one island that runs the other way. |
-| Make the timeline vertical (time flows downward) | Direction-neutral, so the question disappears. Suits a phone in portrait. `@foldkit/ui` Slider supports a vertical orientation. | A design decision with wider effects than i18n, and it belongs to the input-UI tickets. |
+| Keep the timeline left-to-right in every language (wrap it in `dir="ltr"`)       | One code path for pointer maths and keyboard. Works with `@foldkit/ui` Slider as shipped.                                                                       | Goes against the platform convention for progress-like controls. Arabic readers get one island that runs the other way.                     |
+| Make the timeline vertical (time flows downward)                                 | Direction-neutral, so the question disappears. Suits a phone in portrait. `@foldkit/ui` Slider supports a vertical orientation.                                 | A design decision with wider effects than i18n, and it belongs to the input-UI tickets.                                                     |
 
 Whichever is chosen:
 
@@ -201,16 +201,16 @@ Whichever is chosen:
 
 From `Intl.PluralRules(locale).resolvedOptions().pluralCategories` and `select(n)` on CLDR 48. The authoritative table is the [CLDR plural rules chart](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
 
-| Language | Cardinal categories | Examples |
-| --- | --- | --- |
-| English | one, other | 1 → one; 0, 2, 5 → other |
-| Spanish | one, many, other | 1 → one; 1,000,000 → many; rest → other |
-| French | one, many, other | 0, 1, 1.5 → one; 1,000,000 → many; rest → other |
-| Indonesian | other | no plural forms |
-| Chinese | other | no plural forms |
-| Russian | one, few, many, other | 1, 21, 101 → one; 2 to 4, 22 → few; 0, 5 to 20, 25, 100, 111 → many; 1.5 → other |
-| Ukrainian | one, few, many, other | same pattern as Russian for these samples |
-| Arabic | zero, one, two, few, many, other | 0 → zero; 1 → one; 2 → two; 3 to 10 → few; 11 to 99, 111 → many; 100, 101, 102 → other |
+| Language   | Cardinal categories              | Examples                                                                               |
+| ---------- | -------------------------------- | -------------------------------------------------------------------------------------- |
+| English    | one, other                       | 1 → one; 0, 2, 5 → other                                                               |
+| Spanish    | one, many, other                 | 1 → one; 1,000,000 → many; rest → other                                                |
+| French     | one, many, other                 | 0, 1, 1.5 → one; 1,000,000 → many; rest → other                                        |
+| Indonesian | other                            | no plural forms                                                                        |
+| Chinese    | other                            | no plural forms                                                                        |
+| Russian    | one, few, many, other            | 1, 21, 101 → one; 2 to 4, 22 → few; 0, 5 to 20, 25, 100, 111 → many; 1.5 → other       |
+| Ukrainian  | one, few, many, other            | same pattern as Russian for these samples                                              |
+| Arabic     | zero, one, two, few, many, other | 0 → zero; 1 → one; 2 → two; 3 to 10 → few; 11 to 99, 111 → many; 100, 101, 102 → other |
 
 What follows:
 
@@ -224,20 +224,20 @@ What follows:
 
 Measured output for 18:05 UTC and for the number 1,234,567.5:
 
-| Locale | Time | Hour cycle | Digits | Number |
-| --- | --- | --- | --- | --- |
-| `en`, `en-US` | 6:05 PM | 12-hour | Latin | 1,234,567.5 |
-| `en-GB` | 18:05 | 24-hour | Latin | 1,234,567.5 |
-| `es` | 18:05 | 24-hour | Latin | 1.234.567,5 |
-| `es-MX` | 6:05 p.m. | 12-hour | Latin | 1,234,567.5 |
-| `id` | 18.05 | 24-hour | Latin | 1.234.567,5 |
-| `zh`, `zh-CN` | 18:05 | 24-hour | Latin | 1,234,567.5 |
-| `zh-TW` | 下午6:05 | 12-hour | Latin | 1,234,567.5 |
-| `ar`, `ar-AE` | 6:05 م | 12-hour | Latin | 1,234,567.5 |
-| `ar-SA`, `ar-EG` | ٦:٠٥ م | 12-hour | Arabic-Indic | ١٬٢٣٤٬٥٦٧٫٥ |
-| `ar-MA` | 18:05 | 24-hour | Latin | 1.234.567,5 |
-| `fr` | 18:05 | 24-hour | Latin | 1 234 567,5 |
-| `ru`, `uk` | 18:05 | 24-hour | Latin | 1 234 567,5 |
+| Locale           | Time      | Hour cycle | Digits       | Number      |
+| ---------------- | --------- | ---------- | ------------ | ----------- |
+| `en`, `en-US`    | 6:05 PM   | 12-hour    | Latin        | 1,234,567.5 |
+| `en-GB`          | 18:05     | 24-hour    | Latin        | 1,234,567.5 |
+| `es`             | 18:05     | 24-hour    | Latin        | 1.234.567,5 |
+| `es-MX`          | 6:05 p.m. | 12-hour    | Latin        | 1,234,567.5 |
+| `id`             | 18.05     | 24-hour    | Latin        | 1.234.567,5 |
+| `zh`, `zh-CN`    | 18:05     | 24-hour    | Latin        | 1,234,567.5 |
+| `zh-TW`          | 下午6:05  | 12-hour    | Latin        | 1,234,567.5 |
+| `ar`, `ar-AE`    | 6:05 م    | 12-hour    | Latin        | 1,234,567.5 |
+| `ar-SA`, `ar-EG` | ٦:٠٥ م    | 12-hour    | Arabic-Indic | ١٬٢٣٤٬٥٦٧٫٥ |
+| `ar-MA`          | 18:05     | 24-hour    | Latin        | 1.234.567,5 |
+| `fr`             | 18:05     | 24-hour    | Latin        | 1 234 567,5 |
+| `ru`, `uk`       | 18:05     | 24-hour    | Latin        | 1 234 567,5 |
 
 What follows:
 
@@ -261,12 +261,12 @@ W3C guidance:
 
 The mechanisms:
 
-| Mechanism | How it works in Foldkit | For | Against |
-| --- | --- | --- | --- |
-| Browser language | Flags read `navigator.languages`, and `init` picks the first supported match | No action from the player. A phone's language is usually the player's own. | Wrong when the device language is not the reading language. Unverified: what an in-game browser reports. Matching needs care (`zh-Hant`, `uk` with a `ru` second choice, regional Arabic). |
-| Parameter in the link | A `lang` query parameter or path segment, parsed by `foldkit/route` | The poll creator can share a link in a known language. Works when detection fails. | One link goes to a whole alliance, whose players read different languages. It carries the poll creator's language, not the reader's. Longer link in chat. |
-| Switcher in the app | A Message updates the Model's locale. A Command saves it to `localStorage`. Flags read it back on the next visit. | Always correct once used. W3C says to offer it in every case. | One extra tap for a player who lands in the wrong language. Takes space on a phone screen. `localStorage` may not persist in an in-game browser (unverified). |
-| Poll-level default | The poll creator picks a default language, stored with the poll | Sensible for single-language alliances | Needs backend storage, and does not help mixed alliances |
+| Mechanism             | How it works in Foldkit                                                                                           | For                                                                                | Against                                                                                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Browser language      | Flags read `navigator.languages`, and `init` picks the first supported match                                      | No action from the player. A phone's language is usually the player's own.         | Wrong when the device language is not the reading language. Unverified: what an in-game browser reports. Matching needs care (`zh-Hant`, `uk` with a `ru` second choice, regional Arabic). |
+| Parameter in the link | A `lang` query parameter or path segment, parsed by `foldkit/route`                                               | The poll creator can share a link in a known language. Works when detection fails. | One link goes to a whole alliance, whose players read different languages. It carries the poll creator's language, not the reader's. Longer link in chat.                                  |
+| Switcher in the app   | A Message updates the Model's locale. A Command saves it to `localStorage`. Flags read it back on the next visit. | Always correct once used. W3C says to offer it in every case.                      | One extra tap for a player who lands in the wrong language. Takes space on a phone screen. `localStorage` may not persist in an in-game browser (unverified).                              |
+| Poll-level default    | The poll creator picks a default language, stored with the poll                                                   | Sensible for single-language alliances                                             | Needs backend storage, and does not help mixed alliances                                                                                                                                   |
 
 These combine. A common order of precedence is: saved choice, then link parameter, then browser language, then a default. The decisions that remain are which of them to build, their order, and what the fallback language is.
 
