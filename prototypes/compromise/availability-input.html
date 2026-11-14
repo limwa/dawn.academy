@@ -1,0 +1,257 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: compromise availability input</title>
+<!--
+  THROWAWAY PROTOTYPE. Not production code.
+  Three variants of the availability input for compromise, switchable via ?variant=A|B|C
+  and the bar at the bottom. Answers: "what does the screen look like on which a player
+  gives Always / Usually / Never for all 288 slots, on a phone?"
+  All three edit the same in-memory state (free time per 5 minutes, local clock).
+  A slot counts at the weakest level found across its 30 minutes.
+-->
+<style>
+:root{
+  --fg:var(--foreground,#e9eaee); --mut:var(--muted-foreground,#9097a3); --line:var(--border,#343842);
+  --box:var(--card,#1d2027); --cA:var(--success,#3fb950); --cU:var(--warning,#d9a02b);
+  --cOff:var(--destructive,#e5534b); --cNote:var(--info,#58a6ff);
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;color:var(--fg)}
+html.solo,html.solo body{background:#15171c}
+#app{height:740px;max-width:430px;margin:0 auto;display:flex;flex-direction:column}
+header{padding:8px 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);font-size:13px}
+header .sp{flex:1}
+button{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.sm{min-height:32px;padding:4px 10px;font-size:12px}
+#body{flex:1;overflow:auto;padding:12px 4px;min-height:0}
+.q{font-size:17px;font-weight:600;margin:0 0 4px}
+.hint{color:var(--mut);font-size:12px;margin:4px 0 12px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;text-align:start;line-height:1.2}
+.seg button small{display:block;color:var(--mut);font-size:11px}
+.seg button.on{border-width:2px;border-color:var(--fg)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}
+.l2{background:var(--cA)}
+.l1{background:repeating-linear-gradient(45deg,var(--cU) 0 4px,color-mix(in srgb,var(--cU) 45%,transparent) 4px 8px)}
+.l0{background:transparent}
+/* readout */
+#read{border-top:1px solid var(--line);padding:8px 4px;font-size:12px}
+#strip{display:flex;height:16px;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-bottom:4px}
+#strip i{flex:1}
+#strip i.off{background:repeating-linear-gradient(90deg,var(--cOff) 0 1px,transparent 1px 3px)}
+#axis{display:flex;justify-content:space-between;color:var(--mut);font-size:10px;margin-bottom:6px}
+#sw{display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;background:#000;color:#fff;border-radius:999px;margin:6px auto 4px;width:max-content;box-shadow:0 2px 10px #0008}
+#sw button{background:#222;color:#fff;border-color:#555;min-height:32px;padding:2px 12px;border-radius:999px}
+/* A */
+.row{background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
+.times{display:flex;gap:8px;align-items:end;margin-bottom:8px}
+.times label{flex:1;font-size:11px;color:var(--mut)}
+.times input{display:block;width:100%;font:inherit;font-size:18px;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px;min-height:44px}
+.rule{font-size:12px;margin-top:8px;padding-inline-start:8px;border-inline-start:3px solid var(--cNote)}
+.rule.off{border-color:var(--cOff)}
+/* B */
+#bgrid{display:flex;position:relative;height:1728px}
+#gut{width:52px;position:relative;color:var(--mut);font-size:11px}
+#gut span{position:absolute;inset-inline-start:0;transform:translateY(-50%)}
+#paint{flex:1;position:relative;touch-action:none;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair}
+#paint i{display:block;height:6px}
+#paint i:nth-child(12n+1){box-shadow:inset 0 1px 0 var(--line)}
+#lane{width:128px;position:relative;font-size:10px;line-height:1.15}
+#lane div{position:absolute;inset-inline:6px 0;padding:1px 4px;border-inline-start:3px solid var(--cNote);overflow:hidden}
+#lane div.off{border-color:var(--cOff);background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--cOff) 30%,transparent) 0 3px,transparent 3px 6px)}
+.sticky{position:sticky;top:-12px;background:var(--background,#15171c);padding:8px 0;z-index:2}
+/* C */
+#dial{display:block;width:100%;max-width:330px;margin:0 auto;touch-action:none;user-select:none}
+#panel{background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.adj{display:flex;gap:6px;align-items:center;margin:6px 0}
+.adj span{flex:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span>Times in <b id="zone"></b></span>
+    <button class="sm" onclick="utc=!utc;update()" id="utcb"></button>
+    <span class="sp"></span>
+    <button class="sm" onclick="cells.fill(0);sel=null;update()">Clear</button>
+    <button class="sm" onclick="document.documentElement.dir=document.documentElement.dir=='rtl'?'ltr':'rtl'">RTL</button>
+  </header>
+  <div id="body"></div>
+  <div id="read">
+    <div id="strip"></div>
+    <div id="axis"></div>
+    <div id="txt"></div>
+    <div id="sw"><button onclick="cycle(-1)">←</button><span id="vl"></span><button onclick="cycle(1)">→</button></div>
+  </div>
+</div>
+<script>
+const N=288, OFF=-new Date().getTimezoneOffset();
+const ZONE=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const VARIANTS={A:'Range list',B:'Paint the day',C:'Dial'};
+// Slot rules, in UTC slot start minutes (inclusive). Sample data from the user's own alliance.
+const RULES=[
+  {type:'off',from:19*60,to:19*60+25},
+  {type:'note',from:18*60+35,to:18*60+55,kind:'earlier',at:18*60+30},
+];
+let cells=new Uint8Array(N); // free time per 5 min, local clock: 0 Never, 1 Usually, 2 Always
+let utc=false, brush=2, sel=null, variant='A';
+const $=id=>document.getElementById(id);
+const mod=(a,n)=>((a%n)+n)%n;
+const fmt=m=>{m=mod(utc?m-OFF:m,1440);return String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const span=(s,len)=>fmt(s*5)+' – '+fmt((s+len)*5);
+const slotLevel=i=>{let l=2;for(let k=0;k<6;k++)l=Math.min(l,cells[(i+k)%N]);return l};
+const ruleAt=i=>{const u=mod(i*5-OFF,1440);return RULES.findIndex(r=>r.from<=r.to?u>=r.from&&u<=r.to:u>=r.from||u<=r.to)+1};
+function runs(f){
+  const v=Array.from({length:N},(_,i)=>f(i)),out=[];
+  if(v.every(x=>x===v[0]))return v[0]?[{s:0,len:N,l:v[0]}]:[];
+  let st=0;while(v[st]===v[mod(st-1,N)])st++;
+  for(let k=0;k<N;){const i=(st+k)%N;let len=1;while(len<N-k&&v[(i+len)%N]===v[i])len++;if(v[i])out.push({s:i,len,l:v[i]});k+=len}
+  return out.sort((a,b)=>a.s-b.s);
+}
+function applyRun(base,old,nw){
+  const c=base.slice();
+  if(old)for(let k=0;k<old.len;k++)c[(old.s+k)%N]=0;
+  if(nw)for(let k=0;k<nw.len;k++)c[(nw.s+k)%N]=nw.l;
+  cells=c;
+}
+const ruleRuns=()=>runs(ruleAt).map(r=>({...r,rule:RULES[r.l-1]}));
+function ruleText(rr){
+  const when='Hunts starting '+fmt(rr.s*5)+' – '+fmt((rr.s+rr.len-1)*5);
+  if(rr.rule.type=='off')return when+' are not being considered right now. Your answer is kept.';
+  return when+' sometimes start '+rr.rule.kind+', at '+fmt(rr.rule.at+OFF)+'.';
+}
+const segHtml=(cur,fn,erase)=>`<div class="seg">
+  <button class="${cur==2?'on':''}" onclick="${fn}(2)"><span class="sw l2"></span>Always<small>every hunt</small></button>
+  <button class="${cur==1?'on':''}" onclick="${fn}(1)"><span class="sw l1"></span>Usually<small>at least 3 of 4</small></button>
+  ${erase?`<button class="${cur==0?'on':''}" onclick="${fn}(0)">Erase<small>can't make it</small></button>`:''}</div>`;
+
+/* ---------- A: range list ---------- */
+function mountA(el){
+  el.innerHTML=`<p class="q">When are you free to play?</p>
+  <p class="hint">Add each stretch of time you're free. A hunt lasts 30 minutes, so you're counted for hunts that fit inside it.</p>
+  <div id="rows"></div><button onclick="addA()">+ Add a time</button>`;
+}
+function updA(){
+  const rs=runs(i=>cells[i]),rr=ruleRuns();
+  $('rows').innerHTML=rs.map((r,i)=>`<div class="row">
+    <div class="times"><label>From<input type="time" step="300" value="${fmt(r.s*5)}" onchange="editA(${i},'s',this.value)"></label>
+    <label>To<input type="time" step="300" value="${fmt((r.s+r.len)*5)}" onchange="editA(${i},'e',this.value)"></label>
+    <button onclick="editA(${i},'x')" aria-label="Remove">✕</button></div>
+    ${segHtml(r.l,`(l=>editA(${i},'l',l))`)}
+    ${r.len<6?'<div class="rule off">Too short to fit a 30-minute hunt.</div>':''}
+    ${rr.filter(x=>Array.from({length:x.len},(_,k)=>mod(x.s+k-r.s,N)).some(d=>d<=r.len-6)).map(x=>`<div class="rule ${x.rule.type}">${ruleText(x)}</div>`).join('')}
+  </div>`).join('')||'<p class="hint">Nothing added yet. Until you add a time, you count as Never all day.</p>';
+}
+function editA(i,k,v){
+  const r=runs(i=>cells[i])[i];let nw={...r};
+  const cell=()=>{const[h,m]=v.split(':').map(Number);return mod(Math.round((h*60+m+(utc?OFF:0))/5),N)};
+  if(k=='x')nw=null;
+  else if(k=='l')nw.l=v;
+  else if(k=='s'){const e=r.s+r.len;nw.s=cell();nw.len=mod(e-nw.s,N)||N}
+  else nw.len=mod(cell()-r.s,N)||N;
+  applyRun(cells,r,nw);update();
+}
+function addA(){
+  const gaps=runs(i=>cells[i]?0:1);let s=216; // 18:00
+  if(cells[216]||cells[239]){const g=gaps.sort((a,b)=>b.len-a.len)[0];if(!g)return;s=(g.s+Math.max(0,(g.len-24)>>1))%N;applyRun(cells,null,{s,len:Math.min(24,g.len),l:2})}
+  else applyRun(cells,null,{s,len:24,l:2});
+  update();
+}
+
+/* ---------- B: paint the day ---------- */
+function mountB(el){
+  el.innerHTML=`<div class="sticky"><p class="q">Paint when you're free</p><div id="bbrush"></div>
+  <p class="hint" style="margin:6px 0 0">Drag on the column to paint. Scroll with the times on the left.</p></div>
+  <div id="bgrid"><div id="gut"></div><div id="paint">${'<i></i>'.repeat(N)}</div><div id="lane"></div></div>`;
+  const p=$('paint');let last=null;
+  const at=e=>Math.max(0,Math.min(95,Math.floor((e.clientY-p.getBoundingClientRect().top)/18)));
+  const paint=e=>{const r=at(e);for(let q=Math.min(r,last??r);q<=Math.max(r,last??r);q++)for(let k=0;k<3;k++)cells[q*3+k]=brush;last=r;update()};
+  p.onpointerdown=e=>{p.setPointerCapture(e.pointerId);last=null;paint(e)};
+  p.onpointermove=e=>{if(last!==null&&e.buttons)paint(e)};
+  p.onpointerup=p.onpointercancel=()=>{last=null};
+  $('body').scrollTop=0;setTimeout(()=>{$('body').scrollTop=216*6-40},0);
+}
+function updB(){
+  $('bbrush').innerHTML=segHtml(brush,'(l=>{brush=l;update()})',true);
+  [...$('paint').children].forEach((c,i)=>c.className='l'+cells[i]);
+  $('gut').innerHTML=Array.from({length:25},(_,h)=>`<span style="top:${h*72}px">${fmt(h*60)}</span>`).join('');
+  $('lane').innerHTML=ruleRuns().map(x=>`<div class="${x.rule.type}" style="top:${x.s*6}px;height:${x.len*6}px">${x.rule.type=='off'?'No hunt starts here for now':'May start '+x.rule.kind+', at '+fmt(x.rule.at+OFF)}</div>`).join('');
+}
+
+/* ---------- C: dial ---------- */
+const P=(c,r)=>{const a=c/N*2*Math.PI-Math.PI/2;return[160+r*Math.cos(a),160+r*Math.sin(a)]};
+const arc=(s,len,r)=>{if(len>=N)return`M160 ${160-r}A${r} ${r} 0 1 1 160 ${160+r}A${r} ${r} 0 1 1 160 ${160-r}`;const[a,b]=P(s,r),[c,d]=P(s+len,r);return`M${a} ${b}A${r} ${r} 0 ${len>N/2?1:0} 1 ${c} ${d}`};
+function mountC(el){
+  el.innerHTML=`<p class="q">Mark when you're free</p><p class="hint">Tap the ring to add a time, then drag its ends. The ring is your whole day.</p>
+  <svg id="dial" viewBox="0 0 320 320"></svg><div id="panel"></div><div id="legend"></div>`;
+  const d=$('dial');let drag=null;
+  const pos=e=>{const b=d.getBoundingClientRect(),x=(e.clientX-b.left)/b.width*320-160,y=(e.clientY-b.top)/b.height*320-160;
+    return{x:x+160,y:y+160,dist:Math.hypot(x,y),cell:mod(Math.round((Math.atan2(y,x)+Math.PI/2)/(2*Math.PI)*N/3)*3,N)}};
+  d.onpointerdown=e=>{
+    const p=pos(e);d.setPointerCapture(e.pointerId);
+    if(sel)for(const end of['s','e']){const[hx,hy]=P(end=='s'?sel.s:sel.s+sel.len,118);if(Math.hypot(p.x-hx,p.y-hy)<26){drag={end,base:cells.slice(),old:{...sel}};return}}
+    if(p.dist<92||p.dist>146)return;
+    const hit=runs(i=>cells[i]).find(r=>mod(p.cell-r.s,N)<r.len);
+    if(hit)sel=hit;else{sel={s:mod(p.cell-12,N),len:24,l:brush||2};applyRun(cells,null,sel)}
+    update();
+  };
+  d.onpointermove=e=>{
+    if(!drag)return;const p=pos(e),o=drag.old,nw={...o};
+    if(drag.end=='s'){nw.s=p.cell;nw.len=mod(o.s+o.len-p.cell,N)||3}else nw.len=mod(p.cell-o.s,N)||3;
+    applyRun(drag.base,o,nw);sel=nw;update();
+  };
+  d.onpointerup=d.onpointercancel=()=>{drag=null};
+}
+function updC(){
+  let g=`<circle cx="160" cy="160" r="118" fill="none" stroke="var(--mut)" stroke-width="36" opacity=".22"/>`;
+  for(let h=0;h<24;h++){const[a,b]=P(h*12,98),[c,d]=P(h*12,h%3?94:90);g+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--mut)"/>`;
+    if(h%3==0){const[x,y]=P(h*12,76);g+=`<text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" fill="var(--mut)">${fmt(h*60)}</text>`}}
+  if(sel)g+=`<path d="${arc(sel.s,sel.len,118)}" fill="none" stroke="var(--fg)" stroke-width="42"/>`;
+  for(const r of runs(i=>cells[i]))g+=`<path d="${arc(r.s,r.len,118)}" fill="none" stroke="var(--c${r.l==2?'A':'U'})" stroke-width="36" ${r.l==1?'stroke-dasharray="5 3"':''}/>`;
+  for(const x of ruleRuns())g+=`<path d="${arc(x.s,x.len,144)}" fill="none" stroke="var(--c${x.rule.type=='off'?'Off':'Note'})" stroke-width="6"/>`;
+  if(sel)for(const c of[sel.s,sel.s+sel.len]){const[x,y]=P(c,118);g+=`<circle cx="${x}" cy="${y}" r="13" fill="var(--fg)" stroke="#000"/>`}
+  g+=`<text x="160" y="${sel?156:164}" text-anchor="middle" font-size="${sel?20:12}" font-weight="600" fill="var(--fg)">${sel?span(sel.s,sel.len):'Tap the ring'}</text>`;
+  if(sel)g+=`<text x="160" y="176" text-anchor="middle" font-size="12" fill="var(--mut)">${sel.l==2?'Always':'Usually'}</text>`;
+  $('dial').innerHTML=g;
+  $('panel').innerHTML=sel?`${segHtml(sel.l,'(l=>nudge(0,0,l))')}
+    <div class="adj"><span>From ${fmt(sel.s*5)}</span><button class="sm" onclick="nudge(-1,0)">− 5 min</button><button class="sm" onclick="nudge(1,0)">+ 5 min</button></div>
+    <div class="adj"><span>To ${fmt((sel.s+sel.len)*5)}</span><button class="sm" onclick="nudge(0,-1)">− 5 min</button><button class="sm" onclick="nudge(0,1)">+ 5 min</button></div>
+    <button class="sm" onclick="applyRun(cells,sel,null);sel=null;update()">Remove this time</button>`
+    :`<div class="hint" style="margin:0 0 6px">New times are added as:</div>${segHtml(brush||2,'(l=>{brush=l;update()})')}`;
+  $('legend').innerHTML=ruleRuns().map(x=>`<div class="rule ${x.rule.type}" style="margin-bottom:6px">${ruleText(x)}</div>`).join('');
+}
+function nudge(ds,de,l){
+  const nw={...sel,s:mod(sel.s+ds,N),len:Math.max(1,Math.min(N,sel.len-ds+de)),l:l||sel.l};
+  applyRun(cells,sel,nw);sel=nw;update();
+}
+
+/* ---------- chrome ---------- */
+function update(){
+  $('zone').textContent=utc?'UTC':ZONE.replace(/_/g,' ');
+  $('utcb').textContent=utc?'Show my time':'Show UTC';
+  ({A:updA,B:updB,C:updC})[variant]();
+  $('strip').innerHTML=Array.from({length:N},(_,i)=>`<i class="${ruleAt(i)&&RULES[ruleAt(i)-1].type=='off'?'off':'l'+slotLevel(i)}"></i>`).join('');
+  $('axis').innerHTML=[0,6,12,18,24].map(h=>`<span>${fmt(h*60)}</span>`).join('');
+  const rs=runs(slotLevel);
+  $('txt').innerHTML=rs.length?'<b>You count for hunts starting:</b> '+rs.map(r=>`<span class="sw l${r.l}"></span>${fmt(r.s*5)} – ${fmt((r.s+r.len-1)*5)} (${r.l==2?'Always':'Usually'})`).join(' · '):'<b>You count as Never all day.</b>';
+  $('vl').textContent=variant+' ('+VARIANTS[variant]+')';
+}
+function mount(v){
+  variant=v;sel=null;if(brush==0&&v!='B')brush=2;
+  ({A:mountA,B:mountB,C:mountC})[v]($('body'));
+  try{const u=new URL(location.href);u.searchParams.set('variant',v);history.replaceState(null,'',u)}catch(e){}
+  update();
+}
+function cycle(d){const k=Object.keys(VARIANTS);mount(k[mod(k.indexOf(variant)+d,k.length)])}
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key=='ArrowLeft')cycle(-1);if(e.key=='ArrowRight')cycle(1)});
+if(window.top===window){document.documentElement.classList.add('solo');$('app').style.height=innerHeight+'px';addEventListener('resize',()=>$('app').style.height=innerHeight+'px')}
+// Seed: Always 18:00 to 20:30, Usually 20:30 to 22:30.
+applyRun(cells,null,{s:216,len:30,l:2});applyRun(cells,null,{s:246,len:24,l:1});
+let v0='A';try{v0=new URLSearchParams(location.search).get('variant')||'A'}catch(e){}
+mount(VARIANTS[v0]?v0:'A');
+</script>
+</body>
+</html>
