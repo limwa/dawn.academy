@@ -153,8 +153,8 @@ import { poll, relations } from './schema.ts';
 export default class Poll extends Cloudflare.DurableObject<Poll>()(
   'Poll',
   Effect.gen(function* () {
-    // A literal string, read relative to Alchemy's working directory (see Migrations).
-    const migrations = yield* Cloudflare.SqlMigrations('./drizzle');
+    // A literal string, read relative to the directory Alchemy runs in, `alchemy/` (see Migrations).
+    const migrations = yield* Cloudflare.SqlMigrations('../apps/compromise-server/drizzle');
     return Effect.gen(function* () {
       const db = yield* Drizzle.DurableObject({ migrations, relations });
       return {
@@ -196,7 +196,7 @@ export default class Server extends Cloudflare.Worker<Server>()(
 ) {}
 ```
 
-The typechecked literal `'./drizzle'` matches the Alchemy doc example, where the stack runs next to the folder. In this repo the stack runs from `alchemy/`, so for `apps/compromise-server/drizzle` the literal would be `'../apps/compromise-server/drizzle'`. The string type-checks either way. Which one resolves was not run.
+The path literal type-checks as any string. Whether it resolves from the real working directory was not run (see Not established).
 
 ## Typecheck of the smallest shape
 
