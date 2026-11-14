@@ -1,0 +1,242 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: compromise results view</title>
+<!--
+  THROWAWAY PROTOTYPE. Not production code.
+  Variant D (answer cards plus chart) was chosen. Variants of the results view for compromise, switchable via ?variant=A|B|C
+  and the bar at the bottom. Answers: "what does the results view show, and how?"
+  Mock roster of 87 with 65 responses. The selection rules are the decided ones:
+  Always 1, Usually 0.5, each player counted once at their better slot, pairs at
+  least 30 minutes apart, disabled slots skipped, ties broken by more Always.
+-->
+<style>
+:root{
+  --fg:var(--foreground,#e9eaee); --mut:var(--muted-foreground,#9097a3); --line:var(--border,#343842);
+  --box:var(--card,#1d2027); --cA:var(--success,#3fb950); --cU:var(--warning,#d9a02b);
+  --cOff:var(--destructive,#e5534b); --cNote:var(--info,#58a6ff); --c1:#6ea8fe; --c2:#e87bd9;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;color:var(--fg)}
+html.solo,html.solo body{background:#15171c}
+#app{height:780px;max-width:430px;margin:0 auto;display:flex;flex-direction:column}
+header{padding:8px 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);font-size:13px}
+header .sp{flex:1}
+button{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.sm{min-height:32px;padding:4px 10px;font-size:12px}
+#body{flex:1;overflow:auto;padding:12px 4px;min-height:0}
+h2{font-size:13px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}
+.mut{color:var(--mut)} .small{font-size:12px}
+.box{background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px}
+.note{font-size:12px;margin-top:8px;padding-inline-start:8px;border-inline-start:3px solid var(--cNote)}
+.warn{border-color:var(--cU)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:5px}
+.l2{background:var(--cA)}
+.l1{background:repeating-linear-gradient(45deg,var(--cU) 0 3px,color-mix(in srgb,var(--cU) 40%,transparent) 3px 6px)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chips span{border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px;white-space:nowrap}
+#sw{display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;background:#000;color:#fff;border-radius:999px;margin:6px auto 4px;width:max-content;box-shadow:0 2px 10px #0008}
+#sw button{background:#222;color:#fff;border-color:#555;min-height:32px;padding:2px 12px;border-radius:999px}
+/* A */
+.hero{display:flex;gap:8px}
+.hero .box{flex:1;text-align:center}
+.big{font-size:30px;font-weight:700;line-height:1.1}
+.total{text-align:center;margin:12px 0 4px;font-size:16px}
+details{border-top:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;display:flex;gap:6px}
+summary b{flex:1}
+.alt{display:flex;align-items:center;gap:8px;width:100%;text-align:start;margin-bottom:6px}
+.alt b{flex:1}
+/* B */
+#chart{display:block;width:100%;height:170px;cursor:crosshair;touch-action:manipulation}
+.axis{display:flex;justify-content:space-between;font-size:10px;color:var(--mut)}
+.ctl{display:flex;align-items:center;gap:6px;margin-top:8px}
+.ctl span{flex:1}
+.sw1{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:5px}
+/* C */
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.sec{border-top:1px solid var(--line);padding:10px 0}
+.sec h3{margin:0;font-size:15px;display:flex}
+.sec h3 span{flex:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span>Poll creator's view · <b id="zone"></b></span>
+    <button class="sm" onclick="utc=!utc;update()" id="utcb"></button>
+    <span class="sp"></span>
+    <button class="sm" onclick="document.documentElement.dir=document.documentElement.dir=='rtl'?'ltr':'rtl'">RTL</button>
+  </header>
+  <div id="body"></div>
+  <div id="sw"><button onclick="cycle(-1)">←</button><span id="vl"></span><button onclick="cycle(1)">→</button></div>
+</div>
+<script>
+const N=288, OFF=-new Date().getTimezoneOffset(), ZONE=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const VARIANTS={A:'Answer first',B:'Explore the day',C:'Roster first',D:'Answer + chart'};
+const RULES=[{type:'off',from:19*60,to:19*60+25},{type:'note',from:18*60+35,to:18*60+55,kind:'earlier',at:18*60+30}];
+const VALID_UNTIL='29 March';
+let utc=true, variant='A', pair, best;
+const $=id=>document.getElementById(id);
+const mod=(a,n)=>((a%n)+n)%n;
+const fmt=i=>{const m=mod(i*5+(utc?0:OFF),1440);return String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const tz=()=>utc?' UTC':'';
+const num=x=>Number.isInteger(x)?x:x.toFixed(1);
+const ruleAt=i=>RULES.find(r=>i*5>=r.from&&i*5<=r.to);
+const off=i=>ruleAt(i)?.type=='off';
+const dist=(a,b)=>Math.min(mod(a-b,N),mod(b-a,N));
+
+/* ---------- mock data ---------- */
+let seed=11;const rnd=()=>(seed=(seed*1664525+1013904223)>>>0)/4294967296;
+const BASE=['Aldric','Мирослава','小龙','Budi','Камила','Sofía','أحمد','Yuki','Bjorn','Léa','Тарас','Rania','Wira','Mateo','雪梅','Olena','Tomás','Нур','Dewi','Finn','Ximena','خالد','Ingrid','Putri','Андрій','Chloé','浩然','Emre','Lucía'];
+const ROSTER=Array.from({length:87},(_,i)=>BASE[i%BASE.length]+(i<BASE.length?'':' '+((i/BASE.length|0)+1)));
+const players=[];
+ROSTER.forEach((name,i)=>{
+  if(i%4==3)return players.push({name,w:null});
+  const c=new Uint8Array(N),put=(s,len,l)=>{for(let k=0;k<len;k++){const j=mod(s+k,N);c[j]=Math.max(c[j],l)}};
+  const r=rnd(),ctr=r<.55?19.3:r<.88?1.5:12.5,s=Math.round((ctr*60+rnd()*200-100-60)/5),len=18+Math.floor(rnd()*30);
+  put(s,len,2);if(rnd()<.5)put(s+len,12+Math.floor(rnd()*14),1);if(rnd()<.3)put(s+140,14+Math.floor(rnd()*12),1);if(rnd()<.18)put(s+(ctr>10?78:210),16+Math.floor(rnd()*12),2);
+  const w=new Float32Array(N);for(let j=0;j<N;j++){let l=2;for(let k=0;k<6;k++)l=Math.min(l,c[(j+k)%N]);w[j]=l/2}
+  players.push({name,w});
+});
+const resp=players.filter(p=>p.w);
+
+/* ---------- selection ---------- */
+const SC=new Float32Array(N*N),AL=new Int16Array(N*N),ranked=[];
+for(let a=0;a<N;a++)for(let b=a+6;b<N&&N-(b-a)>=6;b++){
+  if(off(a)||off(b))continue;let s=0,al=0;
+  for(const p of resp){const m=Math.max(p.w[a],p.w[b]);s+=m;if(m==1)al++}
+  SC[a*N+b]=SC[b*N+a]=s;AL[a*N+b]=AL[b*N+a]=al;ranked.push([a,b]);
+}
+const sc=(a,b)=>SC[a*N+b],al=(a,b)=>AL[a*N+b],valid=(a,b)=>dist(a,b)>=6&&!off(a)&&!off(b);
+ranked.sort((x,y)=>sc(...y)-sc(...x)||al(...y)-al(...x)||x[0]-y[0]||x[1]-y[1]);
+best=ranked[0];pair=[...best];
+const single=i=>resp.reduce((s,p)=>s+p.w[i],0);
+const alts=[best];for(const r of ranked){if(alts.length>=5)break;
+  if(alts.every(p=>!((dist(r[0],p[0])<12&&dist(r[1],p[1])<12)||(dist(r[0],p[1])<12&&dist(r[1],p[0])<12))))alts.push(r)}
+function tieRun(a,b){ // range of starts for a that tie with the pair, keeping b fixed
+  let lo=a,hi=a;const same=x=>valid(x,b)&&sc(x,b)==sc(a,b)&&al(x,b)==al(a,b);
+  while(lo!=mod(a+1,N)&&same(mod(lo-1,N)))lo=mod(lo-1,N);while(hi!=mod(a-1,N)&&same(mod(hi+1,N)))hi=mod(hi+1,N);
+  return[lo,hi];
+}
+function groups(a,b){
+  const g={h1:[],h2:[],either:[],none:[],nr:[]};
+  for(const p of players){if(!p.w){g.nr.push({name:p.name});continue}
+    const x=p.w[a],y=p.w[b];(x>y?g.h1:y>x?g.h2:x>0?g.either:g.none).push({name:p.name,l:Math.max(x,y)*2})}
+  return g;
+}
+const chips=list=>`<div class="chips">${list.map(p=>`<span>${p.l?`<i class="dot l${p.l}"></i>`:''}${p.name}</span>`).join('')}</div>`;
+const expected=(list,i)=>num(list.reduce((s,p)=>s+p.l/2,0));
+const when=(a,b)=>{const[lo,hi]=tieRun(a,b);return lo==hi?fmt(a)+tz():fmt(lo)+' – '+fmt(hi)+tz()};
+function notes(a,b){
+  let h='';
+  for(const[i,n] of[[a,1],[b,2]]){const r=ruleAt(i);if(r?.type=='note')h+=`<div class="note">${L(n)}: on some days this hunt starts ${r.kind}, at ${fmt(r.at/5)}${tz()}.</div>`}
+  const g=groups(a,b);
+  if(!g.h2.length&&!g.either.length)h+=`<div class="note warn">The second hunt adds nobody: one hunt already reaches everyone who responded.</div>`;
+  return h;
+}
+const legend=`<p class="small mut"><i class="dot l2"></i>Always &nbsp; <i class="dot l1"></i>Usually (counts as half)</p>`;
+
+/* ---------- D: answer first, plus the chart ---------- */
+const L=n=>variant=='D'?'BT'+n:'Hunt '+n;
+function chartHtml(a,b){
+  const S=Array.from({length:N},(_,i)=>single(i)),mx=Math.max(...S),y=v=>100-v/mx*96;
+  const band=(i,c)=>[[i,Math.min(6,N-i)],[0,Math.max(0,i+6-N)]].filter(x=>x[1]).map(([x,w])=>`<rect x="${x}" y="0" width="${w}" height="100" fill="${c}" opacity=".3"/><rect x="${x}" y="0" width="${w}" height="3" fill="${c}"/>`).join('');
+  let s=band(a,'var(--c1)')+band(b,'var(--c2)');
+  for(let i=0;i<N;i++){const A=resp.filter(p=>p.w[i]==1).length,hot=mod(i-a,N)<6||mod(i-b,N)<6;
+    s+=`<rect x="${i}" y="${y(S[i])}" width="1.05" height="${100-y(S[i])}" fill="var(--cU)" opacity="${hot?.8:.4}"/><rect x="${i}" y="${y(A)}" width="1.05" height="${100-y(A)}" fill="var(--cA)" opacity="${hot?1:.55}"/>`;
+    if(off(i))s+=`<rect x="${i}" y="0" width="1.05" height="100" fill="var(--cOff)" opacity=".35"/>`}
+  const lab=(i,n,c)=>`<span style="position:absolute;inset-inline-start:${Math.min(88,Math.max(0,(i+3)/N*100-6))}%;color:${c};font-weight:700">${L(n)}</span>`;
+  return `<h2>Attendance across the day</h2>
+  <div style="position:relative;height:16px;font-size:12px">${lab(a,1,'var(--c1)')}${lab(b,2,'var(--c2)')}</div>
+  <svg id="chart" style="cursor:default" viewBox="0 0 288 100" preserveAspectRatio="none">${s}</svg>
+  <div class="axis">${[0,72,144,216,288].map(i=>`<span>${fmt(i)}</span>`).join('')}</div>
+  <p class="small mut">Players free for a hunt starting at each time (<i class="dot l2"></i>Always, <i class="dot l1"></i>Usually). The shaded bands are the 30 minutes of ${L(1)} and ${L(2)}. Red: disabled.</p>`;
+}
+
+/* ---------- A: answer first ---------- */
+function updA(withChart){
+  const[a,b]=pair,g=groups(a,b),isBest=a==best[0]&&b==best[1];
+  const card=(n,i,o,list)=>`<div class="box" style="border-top:3px solid var(--c${n})"><div class="mut small">${L(n)}</div><div class="big">${fmt(i)}</div><div class="mut small">${utc?'UTC':'your time'}</div>
+    <div style="margin-top:6px">${list.length} players</div>
+    ${tieRun(i,o)[0]!=tieRun(i,o)[1]?`<div class="small mut" style="margin-top:6px">Any start from ${when(i,o)} is equally good</div>`:''}</div>`;
+  $('body').innerHTML=`${isBest?'':`<button class="sm" onclick="pair=[...best];update()">← Back to the best schedules</button>`}
+  <h2 style="margin-top:${isBest?0:12}px">${isBest?'Best Bear Hunt schedules':'Alternative schedules'}</h2>
+  <div class="hero">${card(1,a,b,g.h1)}${card(2,b,a,g.h2)}</div>
+  <div class="total"><b>${num(sc(a,b))}</b> expected attendance · ${g.either.length} more can join either</div>
+  <div class="small mut" style="text-align:center">${resp.length} of ${ROSTER.length} players responded · valid until ${VALID_UNTIL}</div>
+  ${notes(a,b)}
+  ${withChart?chartHtml(a,b):""}
+  <h2>Who can come</h2>${legend}
+  <details><summary><b>${L(1)} only</b>${g.h1.length}</summary>${chips(g.h1)}</details>
+  <details><summary><b>${L(2)} only</b>${g.h2.length}</summary>${chips(g.h2)}</details>
+  <details><summary><b>Either hunt</b>${g.either.length}</summary>${chips(g.either)}</details>
+  <details><summary><b>Neither</b>${g.none.length}</summary>${chips(g.none)}</details>
+  <h2>Other options</h2>
+  ${alts.map((p,i)=>`<button class="alt" onclick="pair=[${p}];update();$('body').scrollTop=0"><b>${fmt(p[0])} and ${fmt(p[1])}${tz()}</b>
+    <span>${num(sc(...p))}</span><span class="mut small">${i?'−'+num(sc(...best)-sc(...p)):'best'}</span></button>`).join('')}
+  <h2>No response yet · ${g.nr.length}</h2>${chips(g.nr)}`;
+}
+
+/* ---------- B: explore the day ---------- */
+const partner=a=>{let bb=-1;for(let b=0;b<N;b++)if(valid(a,b)&&(bb<0||sc(a,b)>sc(a,bb)||(sc(a,b)==sc(a,bb)&&al(a,b)>al(a,bb))))bb=b;return bb};
+function move(n,d){let i=mod(pair[n]+d,N);while(off(i))i=mod(i+Math.sign(d),N);if(n==0)pair=[i,partner(i)];else if(valid(pair[0],i))pair[1]=i;update()}
+function updB(){
+  const[a,b]=pair,g=groups(a,b),S=Array.from({length:N},(_,i)=>single(i)),mx=Math.max(...S),y=v=>100-v/mx*96;
+  let s='';
+  for(let i=0;i<N;i++){const A=resp.filter(p=>p.w[i]==1).length;
+    s+=`<rect x="${i}" y="${y(S[i])}" width="1.05" height="${100-y(S[i])}" fill="var(--cU)" opacity=".55"/><rect x="${i}" y="${y(A)}" width="1.05" height="${100-y(A)}" fill="var(--cA)"/>`;
+    if(off(i))s+=`<rect x="${i}" y="0" width="1.05" height="100" fill="var(--cOff)" opacity=".35"/>`}
+  const gain=[];for(let i=0;i<N;i++)if(valid(a,i))gain.push(i+.5+','+y(sc(a,i)-S[a]));
+  s+=`<polyline points="${gain.join(' ')}" fill="none" stroke="var(--c2)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+  s+=`<line x1="${a+.5}" x2="${a+.5}" y1="0" y2="100" stroke="var(--c1)" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line x1="${b+.5}" x2="${b+.5}" y1="0" y2="100" stroke="var(--c2)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+  const gap=sc(...best)-sc(a,b);
+  $('body').innerHTML=`<h2 style="margin-top:0">Attendance across the day</h2>
+  <svg id="chart" viewBox="0 0 288 100" preserveAspectRatio="none">${s}</svg>
+  <div class="axis">${[0,72,144,216,288].map(i=>`<span>${fmt(i)}</span>`).join('')}</div>
+  <p class="small mut">Bars: players free for a hunt starting then (<i class="dot l2"></i>Always, <i class="dot l1"></i>Usually). <span style="color:var(--c2)">Line</span>: what a second hunt there adds. Red: disabled. Tap the chart to move Hunt 1.</p>
+  <div class="box">
+    <div class="ctl"><span><i class="sw1" style="background:var(--c1)"></i>Hunt 1 at <b>${fmt(a)}${tz()}</b></span><button class="sm" onclick="move(0,-1)">− 5</button><button class="sm" onclick="move(0,1)">+ 5</button></div>
+    <div class="ctl"><span><i class="sw1" style="background:var(--c2)"></i>Hunt 2 at <b>${fmt(b)}${tz()}</b></span><button class="sm" onclick="move(1,-1)">− 5</button><button class="sm" onclick="move(1,1)">+ 5</button></div>
+    <div style="margin-top:10px;font-size:16px"><b>${num(sc(a,b))}</b> expected attendance ${gap?`<span class="mut small">· ${num(gap)} below the best</span>`:`<span class="small" style="color:var(--cA)">· the best possible</span>`}</div>
+    <div class="small mut" style="margin-top:4px">Hunt 1 only ${g.h1.length} · Hunt 2 only ${g.h2.length} · either ${g.either.length} · neither ${g.none.length} · no response ${g.nr.length}</div>
+    ${notes(a,b)}
+    ${gap?`<button class="sm" style="margin-top:10px" onclick="pair=[...best];update()">Jump to the best schedules</button>`:''}
+  </div>
+  <p class="small mut">${resp.length} of ${ROSTER.length} players responded · valid until ${VALID_UNTIL}</p>`;
+  $('chart').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();let x=(e.clientX-r.left)/r.width;if(document.documentElement.dir=='rtl')x=x;const i=Math.max(0,Math.min(N-1,Math.floor(x*N)));if(off(i))return;pair=[i,partner(i)];update()};
+}
+
+/* ---------- C: roster first ---------- */
+function updC(){
+  const[a,b]=pair,g=groups(a,b),T=ROSTER.length,seg=(n,c)=>`<i style="width:${n/T*100}%;background:${c}"></i>`;
+  const sec=(t,sub,list)=>`<div class="sec"><h3><span>${t}</span>${list.length}</h3><div class="small mut">${sub}</div>${chips(list)}</div>`;
+  $('body').innerHTML=`<div class="box"><b>${fmt(a)}</b> and <b>${fmt(b)}${tz()}</b> · <b>${num(sc(a,b))}</b> expected attendance
+    <div class="small mut" style="margin-top:4px">${resp.length} of ${T} responded · valid until ${VALID_UNTIL}</div>${notes(a,b)}</div>
+  <h2>The whole alliance</h2>
+  <div class="bar">${seg(g.h1.length,'var(--c1)')}${seg(g.either.length,'var(--cA)')}${seg(g.h2.length,'var(--c2)')}${seg(g.none.length,'var(--cOff)')}${seg(g.nr.length,'transparent')}</div>
+  <p class="small mut"><i class="sw1" style="background:var(--c1)"></i>Hunt 1 <i class="sw1" style="background:var(--cA);margin-inline-start:8px"></i>either <i class="sw1" style="background:var(--c2);margin-inline-start:8px"></i>Hunt 2 <i class="sw1" style="background:var(--cOff);margin-inline-start:8px"></i>neither <i class="sw1" style="border:1px solid var(--line);margin-inline-start:8px"></i>no response</p>
+  ${legend}
+  ${sec('Hunt 1 · '+when(a,b),'Can only make this one, or make it more reliably',g.h1)}
+  ${sec('Hunt 2 · '+when(b,a),'Can only make this one, or make it more reliably',g.h2)}
+  ${sec('Either hunt','Equally available at both. Place them where they are needed.',g.either)}
+  ${sec('Neither','Responded, but cannot make these schedules',g.none)}
+  ${sec('No response yet','Counted as unavailable until they respond',g.nr)}`;
+}
+
+/* ---------- chrome ---------- */
+function update(){
+  $('zone').textContent=utc?'UTC':ZONE.replace(/_/g,' ');$('utcb').textContent=utc?'Show my time':'Show UTC';
+  ({A:()=>updA(),B:updB,C:updC,D:()=>updA(true)})[variant]();$('vl').textContent=variant+' ('+VARIANTS[variant]+')';
+}
+function mount(v){variant=v;try{const u=new URL(location.href);u.searchParams.set('variant',v);history.replaceState(null,'',u)}catch(e){}$('body').scrollTop=0;update()}
+function cycle(d){const k=Object.keys(VARIANTS);mount(k[mod(k.indexOf(variant)+d,k.length)])}
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,[contenteditable]'))return;if(e.key=='ArrowLeft')cycle(-1);if(e.key=='ArrowRight')cycle(1)});
+if(window.top===window){document.documentElement.classList.add('solo');$('app').style.height=innerHeight+'px';addEventListener('resize',()=>$('app').style.height=innerHeight+'px')}
+let v0='D';try{v0=new URLSearchParams(location.search).get('variant')||'D'}catch(e){}
+mount(VARIANTS[v0]?v0:'D');
+</script>
+</body>
+</html>
