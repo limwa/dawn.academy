@@ -60,3 +60,13 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 
 - Use conventional commits: `feat: ...`, `fix: ...`, `ci: ...`, `release: ...`.
 - Add a changeset (`pnpm changeset`) for user-facing changes.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues (`limwa/dawn.academy`), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -179,3 +179,6 @@ Thumbs.db
 # Vite / Vitest
 vite.config.*.timestamp*
 vitest.config.*.timestamp*
+
+# Local files
+*.local.*
