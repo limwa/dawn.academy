@@ -28,7 +28,8 @@ Paths such as `foldkit/dist/...` are relative to the app's `node_modules`.
 
 - A search of the installed `foldkit` and `@foldkit/ui` type declarations for `i18n`, `translat`, `locale`, `Intl`, `rtl`, `Dir` and `Lang` finds no message catalogue, no translation function and no locale service.
 - The upstream docs confirm it. The "Language and Direction" section of the view docs links a snippet whose translation function carries the comment "Your catalog lookup. Foldkit does not ship translation." ([`packages/website/src/snippet/documentLanguage.ts`](https://github.com/foldkit/foldkit/blob/foldkit%400.170.0/packages/website/src/snippet/documentLanguage.ts), [`packages/website/src/page/core/view.md`](https://github.com/foldkit/foldkit/blob/foldkit%400.170.0/packages/website/src/page/core/view.md)).
-- None of the 34 example apps at that tag is an i18n example, and the repo has no issue or code matching `i18n`.
+- None of the 34 example apps at that tag is an i18n example. A code search of the repo's default branch for `i18n` matches only the vendored Effect sources, not Foldkit's own code.
+- Upstream settled its position in [foldkit/foldkit issue 883](https://github.com/foldkit/foldkit/issues/883), "Decide whether i18n is a supported surface", closed as completed on 2026-08-30. It states the position as: Foldkit delivers the locale to the document, accepts locale data for the date components, "and the app owns the rest", with translation "a documented non-goal". The gaps that issue lists (English word order in date formats, English aria-labels in Calendar) are addressed in 0.170.0 by the `DateFormat` parts and `ViewLabels` described below. One related issue is still open: [issue 835](https://github.com/foldkit/foldkit/issues/835), on whether the default crash view should declare its own `lang` and `dir`. That view's text is English.
 - `apps/web/FOLDKIT.md` does not mention languages, translation or direction.
 
 ### Document language and direction: built in
@@ -76,17 +77,17 @@ No file in `@foldkit/ui` 0.170.0 reads the text direction. Specific findings:
 - **Type safety.** Does TypeScript reject a missing key, a missing translation or a wrong parameter?
 - **Bundle cost, measured.** For each library I wrote the same three messages (one plain, one with a parameter, one plural using every plural category of the language) in all eight languages, all bundled statically. I bundled with esbuild 0.28.2 (`--bundle --minify --format=esm`, browser, ES2022), ran the output to confirm it rendered the Russian plural for 5, and gzipped at level 9. The catalogue is tiny on purpose, so the figures are close to each library's fixed runtime cost. The hand-rolled row shows the cost of the catalogue itself.
 
-| Option                                                   | Version (npm, 2026-11-14)     | Minified | Gzip    | Locale passed explicitly                                     | Type checking                                               |
-| -------------------------------------------------------- | ----------------------------- | -------- | ------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Hand-rolled TypeScript catalogue with `Intl.PluralRules` | none                          | 1.5 kB   | 0.45 kB | Yes                                                          | Full, by the compiler                                       |
-| `@messageformat/core`, compiled at build time            | 3.4.1                         | 2.7 kB   | 0.81 kB | Yes (`catalog[locale].key(params)`)                          | None found in the package docs                              |
-| `typesafe-i18n`                                          | 5.27.1 (published 2026-02-11) | 3.1 kB   | 1.4 kB  | Yes (`i18nObject(locale, ...)`)                              | Generated types                                             |
-| `@lingui/core` with precompiled catalogues               | 6.12.0                        | 7.2 kB   | 2.8 kB  | Through an instance (`activate`, or one instance per locale) | Not verified                                                |
-| `@fluent/bundle`                                         | 0.19.1 (published 2025-04-02) | 12.7 kB  | 4.4 kB  | Yes (one bundle per locale)                                  | None                                                        |
-| Paraglide (`@inlang/paraglide-js`)                       | 3.2.2                         | 13.8 kB  | 4.9 kB  | Yes (`m.key(params, { locale })`)                            | Generated `.d.ts` per message                               |
-| `messageformat` (Unicode MessageFormat 2)                | 4.1.0                         | 24.4 kB  | 7.9 kB  | Yes (constructor argument)                                   | None                                                        |
-| `intl-messageformat` (FormatJS), parsing at runtime      | 12.1.5                        | 34.8 kB  | 10.2 kB | Yes (constructor argument)                                   | None                                                        |
-| `i18next`                                                | 27.1.1                        | 50.4 kB  | 16.1 kB | Yes (`getFixedT(locale)`) after a global `init`              | Through type augmentation (per its docs, not verified here) |
+| Option                                                   | Version (npm, 2026-11-14)     | Minified | Gzip    | Locale passed explicitly                                     | Type checking                                   |
+| -------------------------------------------------------- | ----------------------------- | -------- | ------- | ------------------------------------------------------------ | ----------------------------------------------- |
+| Hand-rolled TypeScript catalogue with `Intl.PluralRules` | none                          | 1.5 kB   | 0.45 kB | Yes                                                          | Full, by the compiler                           |
+| `@messageformat/core`, compiled at build time            | 3.4.1                         | 2.7 kB   | 0.81 kB | Yes (`catalog[locale].key(params)`)                          | None found in the package docs                  |
+| `typesafe-i18n`                                          | 5.27.1 (published 2026-02-11) | 3.1 kB   | 1.4 kB  | Yes (`i18nObject(locale, ...)`)                              | Generated types                                 |
+| `@lingui/core` with precompiled catalogues               | 6.12.0                        | 7.2 kB   | 2.8 kB  | Through an instance (`activate`, or one instance per locale) | Message ids, through type augmentation (opt-in) |
+| `@fluent/bundle`                                         | 0.19.1 (published 2025-04-02) | 12.7 kB  | 4.4 kB  | Yes (one bundle per locale)                                  | None                                            |
+| Paraglide (`@inlang/paraglide-js`)                       | 3.2.2                         | 13.8 kB  | 4.9 kB  | Yes (`m.key(params, { locale })`)                            | Generated `.d.ts` per message                   |
+| `messageformat` (Unicode MessageFormat 2)                | 4.1.0                         | 24.4 kB  | 7.9 kB  | Yes (constructor argument)                                   | None                                            |
+| `intl-messageformat` (FormatJS), parsing at runtime      | 12.1.5                        | 34.8 kB  | 10.2 kB | Yes (constructor argument)                                   | None                                            |
+| `i18next`                                                | 27.1.1                        | 50.4 kB  | 16.1 kB | Yes (`getFixedT(locale)`) after a global `init`              | Keys, through type augmentation (opt-in)        |
 
 Caveats on the numbers:
 
@@ -125,12 +126,12 @@ Caveats on the numbers:
 **Lingui core.** ICU MessageFormat with catalogues compiled ahead of time.
 
 - For: small runtime "without a MessageFormat parser" (package README), a CLI that extracts and compiles catalogues.
-- Against: the active locale is state on an `i18n` instance (`i18n.activate(...)`). A pure view needs one instance per language or must avoid the shared instance. The ergonomic API is compile-time macros, which need a Babel or SWC transform in the Vite build. The docs are written around React.
+- Against: the active locale is state on an `i18n` instance (`i18n.activate(...)`). A pure view needs one instance per language or must avoid the shared instance. The ergonomic API is compile-time macros, which need a Babel or SWC transform in the Vite build. The docs are written around React. Typing is opt-in: `MessageId` is `string` unless the project augments the `Register` interface with its message ids (`@lingui/core` type declarations). I did not check whether parameters are typed.
 
 **`i18next`.** The most widely used runtime library.
 
 - For: large ecosystem, plural suffix keys (`key_one`, `key_few`, ...) backed by `Intl.PluralRules`, `getFixedT(locale)` gives a locale-bound function.
-- Against: the largest bundle measured (16 kB gzipped), configured through a stateful `init`, and its own message syntax unless a plugin adds ICU.
+- Against: the largest bundle measured (16 kB gzipped), configured through a stateful `init`, and its own message syntax unless a plugin adds ICU. Typing is opt-in: keys are checked only when the project augments `CustomTypeOptions` with its resources (`i18next/typescript/options.d.ts`).
 
 **Fluent.** Mozilla's format.
 
@@ -154,7 +155,7 @@ Caveats on the numbers:
 
 - W3C: "Add dir="rtl" to the html tag any time the overall document direction is right-to-left", and "Do not use CSS to apply base direction in HTML pages" ([Structural markup and right-to-left text in HTML](https://www.w3.org/International/questions/qa-html-dir)).
 - Foldkit covers this through `Document.dir` and `Document.lang` (section 1). Before the first render the page shows whatever `index.html` has, so an Arabic reader sees a left-to-right shell for a moment unless the HTML is rendered or stamped per request. Foldkit has an experimental server renderer that stamps `lang` and `dir` (`foldkit/dist/experimental/server/template.d.ts`). The current web app is client-only.
-- `Intl.Locale('ar').getTextInfo().direction` returns `rtl` in Node 24, so direction can be derived from the locale. A fixed lookup table is simpler and has no browser-support question.
+- `Intl.Locale` exposes the text direction of a locale (it reports `rtl` for `ar` in Node 24), so direction can be derived from the locale. A fixed lookup table is simpler and has no browser-support question.
 
 ### CSS logical properties
 
@@ -241,7 +242,7 @@ Measured output for 18:05 UTC and for the number 1,234,567.5:
 
 What follows:
 
-- **The region changes the output, not only the language.** If the app formats with the bare app language (`ar`), every Arabic reader gets Latin digits and a 12-hour clock. If it formats with the browser's full locale (`ar-EG`), an Egyptian reader gets Arabic-Indic digits. These are two different products, and the spec should say which.
+- **The region changes the output, not only the language.** If the app formats with the bare app language (`ar`), every Arabic reader gets Latin digits and a 12-hour clock on ICU 78. Older browser engines may default differently unless `numberingSystem` is set explicitly. If it formats with the browser's full locale (`ar-EG`), an Egyptian reader gets Arabic-Indic digits. These are two different products, and the spec should say which.
 - **Digits can be forced.** `ar-EG-u-nu-latn`, or the `numberingSystem: 'latn'` option, gives Latin digits everywhere. Players compare times with the game's own UI and with UTC, which argues for one digit system. Apple's guidance notes that numeral use "varies among countries and regions".
 - **Hour cycle can be forced.** `hourCycle: 'h23'` gives 24-hour times in every language. A mixed display (local time in 12-hour, UTC in 24-hour) is possible but may confuse. Indonesian uses a dot separator ("18.05") by default.
 - **Local time with UTC alongside** (settled in the map) is two `Intl.DateTimeFormat` instances, one with `timeZone: 'UTC'`. The browser's zone comes from `Intl.DateTimeFormat().resolvedOptions().timeZone`.
@@ -296,4 +297,4 @@ Open points worth a device test rather than more reading:
 - Unicode CLDR, [Language plural rules](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
 - `Intl` behaviour measured on Node.js 24.21.0 (ICU 78.3, CLDR 48.0).
 
-Not verified, and marked as such above: Material Design's bidirectionality guidance, `@floating-ui/dom` behaviour in RTL, type checking in Lingui and i18next, precompiled FormatJS bundle size, browser support for newer `Intl` formatters on old phones, and everything about in-game browsers.
+Not verified, and marked as such above: Material Design's bidirectionality guidance, `@floating-ui/dom` behaviour in RTL, parameter typing in Lingui and i18next, precompiled FormatJS bundle size, browser support for newer `Intl` formatters on old phones, and everything about in-game browsers.
