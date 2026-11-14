@@ -21,7 +21,7 @@ This file reports patterns and trade-offs. It does not design the UI and does no
 | A. Paint a grid by dragging | When2meet, Crab Fit, Timeful, react-schedule-selector | 15, 30 or 60 min cells | Press and drag, page scroll disabled on the grid | Timeful: a mode toggle picks which level the drag paints | Grid is linear per day; Timeful splits a cross-midnight day into two columns |
 | B. List of start/end ranges | Cal.com, Calendly, Google Calendar working hours | 15 min options, or free text | Taps on selects or time inputs, no drag | None found (ranges are binary) | End must be after start; cross-midnight is entered as two ranges |
 | C. Vote per discrete option | Doodle, Rallly | One control per proposed option | Tap to cycle, or a segmented control | Native: yes / if need be / no | Not applicable (options are pre-defined) |
-| D. Drag on a calendar day view | Apple Calendar, Google Calendar | Not documented | Tap or hold an empty time, drag handles to resize | None (an event exists or not) | No evidence found |
+| D. Drag on a calendar day view | Apple Calendar, Google Calendar | Not documented | Tap an empty time to create, hold an existing block to move or resize | None (an event exists or not) | No evidence found |
 | E. Range slider with two handles | Crab Fit's event time range | 1 hour steps (25 stops) | Drag a handle | None | Crab Fit's wraps: start after end draws two segments |
 | F. Circular (dial) range slider | Apple Health sleep schedule | Not documented | Drag either end of an arc | None | Native: the domain is a circle |
 
@@ -112,7 +112,7 @@ Not applicable. Options are fixed by the organiser, so the participant never ent
 Calendar apps let a person create a block on a day timeline and then stretch it.
 
 - **Google Calendar (Android).** An event can be created by tapping an empty time slot on the grid, and an existing event can be dragged to a new time. Source: [Google Calendar help: Create an event](https://support.google.com/calendar/answer/72143?co=GENIE.Platform%3DAndroid). Dragging to set duration is not documented there.
-- **Apple Calendar (iPhone).** An older version of the iPhone User Guide (iOS 12) says to touch and hold an event in Day view, then drag it or adjust its grab points. Source: [iPhone User Guide, iOS 12](https://support.apple.com/en-asia/guide/iphone/create-and-edit-events-iph3d110f84/12.0). The current guide's text could not be retrieved, so current behaviour is **not verified**.
+- **Apple Calendar (iPhone).** An older version of the iPhone User Guide (iOS 12) says to touch and hold an event in Day view, then drag it or adjust its grab points. Source: [iPhone User Guide, iOS 12](https://support.apple.com/en-asia/guide/iphone/create-and-edit-events-iph3d110f84/12.0), as reported by a search result summary; the page itself was not read. The current guide's text could not be retrieved, so current behaviour is **not verified**.
 - **Snap increment** while dragging: **no evidence found** in either vendor's docs.
 - **Levels:** none. A block exists or it doesn't. **Analysis:** a block could carry a level as a property, as a range row could in pattern B.
 - **Midnight:** **no evidence found** in docs for dragging a block across the day boundary.
@@ -155,7 +155,7 @@ Points that apply to every pattern:
 
 - **Three levels at range edges.** Under reading 1, a slot can straddle an Always range and an adjacent Usually range. None of the tools has this case, because their cells don't overlap. What such a slot's availability is stays an open question for the spec.
 - **Unmarked time.** In every binary tool, unmarked means unavailable. With three levels, either Never is the unmarked default and two levels are painted (Timeful's model), or all three are explicit.
-- **The day is a circle.** The response covers one recurring 24-hour day, and the 23:55 UTC slot wraps past midnight. A player's local day is the UTC day rotated by their offset, so the seam of a linear control (a grid column, a slider track) falls at local midnight while the storage seam is at UTC midnight. Only pattern F and MDN's wrapping time range have no seam. Patterns A, B and D represent a cross-midnight range as two pieces.
+- **The day is a circle.** The response covers one recurring 24-hour day, and the 23:55 UTC slot wraps past midnight. A player's local day is the UTC day rotated by their offset, so the seam of a linear control (a grid column, a slider track) falls at local midnight while the storage seam is at UTC midnight. Pattern F has no seam, and two linear controls express a wrapped range anyway: Crab Fit's slider (start handle past the end handle) and the wrapping time range MDN documents. Patterns A and B represent a cross-midnight range as two pieces. For pattern D, no evidence was found.
 - **Local 5-minute marks line up with UTC ones** as long as the player's UTC offset is a multiple of 5 minutes. This was not checked against the time zone database.
 
 ## Not verified
@@ -166,6 +166,8 @@ Points that apply to every pattern:
 - Snap increments of Apple's and Google's calendar drags and of Apple's sleep dial.
 - Whether mobile browsers' native time pickers honour `step="300"`.
 - Material Design's time picker guidelines and UIKit's `UIDatePicker.minuteInterval` docs, whose pages could not be retrieved.
+- **Resolution, in short.** No grid or slider read goes finer than 15 minutes. Only typed or stepped start/end inputs (pattern B) reach 5-minute edges.
+- **Screenshots.** None were captured. The closed-source tools' editors sit behind sign-in or event links. One public image of a multi-level grid is in [Crab Fit issue #307](https://github.com/GRA0007/crab.fit/issues/307) (the Star Fit fork).
 - No published usability study was found that compares these patterns for availability entry. The usability evidence here is general (touch target size, sliders, dragging), not specific to availability pickers.
 
 ## Sources
