@@ -1,4 +1,4 @@
-import { CompromiseApi, InvalidPollInput, PollNotFound } from '@dawn.academy/compromise/Api';
+import { CompromiseApi, InvalidPollInput } from '@dawn.academy/compromise/Api';
 import { hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import * as Effect from 'effect/Effect';
 import * as HttpApiTest from 'effect/http-api/HttpApiTest';
@@ -6,32 +6,10 @@ import * as HttpServer from 'effect/http/HttpServer';
 import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
-import { makePollHandlers, type NewPoll, type PollStore } from './Handlers.ts';
+import { makePlayerGate, makePollHandlers, type PollStore } from './Handlers.ts';
+import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
 
-/** An in-memory store standing in for the poll objects. */
-const makeStore = () => {
-  const created = new Map<string, NewPoll>();
-  const store: PollStore = {
-    create: (code, poll) =>
-      Effect.sync(() => {
-        if (created.has(code)) return false;
-        created.set(code, poll);
-        return true;
-      }),
-    get: (code) =>
-      Effect.sync(() => {
-        const poll = created.get(code);
-        return poll === undefined
-          ? null
-          : {
-              allianceName: poll.allianceName,
-              roster: poll.names.map((name, index) => ({ id: `id-${index}`, name })),
-              responseCount: 0,
-            };
-      }),
-  };
-  return { created, store };
-};
+const makeStore = makeInMemoryPollStore;
 
 const makeClient = HttpApiTest.groups(CompromiseApi, ['polls']);
 
@@ -42,7 +20,7 @@ const run = <A, E>(
   Effect.runPromise(
     makeClient.pipe(
       Effect.flatMap(f),
-      Effect.provide(Layer.mergeAll(makePollHandlers(store), HttpServer.layerServices)),
+      Effect.provide(Layer.mergeAll(makePollHandlers(store), makePlayerGate(store), HttpServer.layerServices)),
       Effect.scoped,
     ),
   );
@@ -124,32 +102,5 @@ describe('creating a poll', () => {
     expect(await refused(makeStore().store, { pin })).toMatchObject({
       problems: [{ _tag: 'InvalidPin', min: 4, max: 8 }],
     });
-  });
-});
-
-describe('reading a poll', () => {
-  test('returns the roster with an identifier per name, and never the PIN or key', async () => {
-    const { store } = makeStore();
-    const view = await run(store, (client) =>
-      Effect.gen(function* () {
-        const { code } = yield* client.polls.createPoll({ payload });
-        return yield* client.polls.getPoll({ params: { code } });
-      }),
-    );
-    expect(view).toEqual({
-      allianceName: 'Dawn',
-      roster: [
-        { id: 'id-0', name: 'Ana' },
-        { id: 'id-1', name: 'Ben' },
-      ],
-      responseCount: 0,
-    });
-  });
-
-  test('a code nobody created fails with a typed PollNotFound', async () => {
-    const error = await run(makeStore().store, (client) =>
-      client.polls.getPoll({ params: { code: 'zzzzzz' } }).pipe(Effect.flip),
-    );
-    expect(error).toBeInstanceOf(PollNotFound);
   });
 });

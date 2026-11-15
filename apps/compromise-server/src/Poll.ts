@@ -3,7 +3,7 @@ import * as Drizzle from '@alchemy.run/drizzle/Cloudflare';
 import { asc, eq } from 'drizzle-orm';
 import * as Effect from 'effect/Effect';
 
-import type { NewPoll, StoredPoll } from './Handlers.ts';
+import { decideAccess, type NewPoll, type PresentedCredentials, type StoredPoll } from './Handlers.ts';
 import { poll, relations, rosterEntry } from './schema.ts';
 
 const POLL_ROW_ID = 1;
@@ -55,6 +55,19 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
               }),
             )
             .pipe(Effect.orDie),
+        /**
+         * Whether the credentials open this poll. False when no poll was ever created here, so an
+         * empty object refuses exactly as a wrong PIN does and stores nothing.
+         */
+        checkAccess: (presented: PresentedCredentials) =>
+          Effect.gen(function* () {
+            const rows = yield* db
+              .select({ pin: poll.pin, managementKeyHash: poll.managementKeyHash })
+              .from(poll)
+              .where(eq(poll.id, POLL_ROW_ID));
+            const found = rows[0];
+            return found !== undefined && decideAccess(found, presented);
+          }).pipe(Effect.orDie),
         /** Resolves to null when nobody created a poll under this object's name. */
         get: () =>
           Effect.gen(function* () {

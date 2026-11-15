@@ -1,6 +1,7 @@
 import * as HttpApi from 'effect/http-api/HttpApi';
 import * as HttpApiEndpoint from 'effect/http-api/HttpApiEndpoint';
 import * as HttpApiGroup from 'effect/http-api/HttpApiGroup';
+import * as HttpApiMiddleware from 'effect/http-api/HttpApiMiddleware';
 import * as Schema from 'effect/Schema';
 
 import { PollCode } from './PollCode.js';
@@ -33,6 +34,33 @@ const CreatePollPayload = Schema.Struct({
 export const RosterEntry = Schema.Struct({ id: Schema.String, name: Schema.String });
 export type RosterEntry = typeof RosterEntry.Type;
 
+/** The request header a player's browser sends the poll's PIN in, with every player request. */
+export const pinHeader = 'x-poll-pin';
+
+/** The request header the poll creator's browser sends the management secret in. It stands in for the PIN. */
+export const managementKeyHeader = 'x-management-key';
+
+/**
+ * The PIN is missing or wrong, the management key is wrong, or no poll exists under the code.
+ * The cases look the same on purpose: a refusal must reveal nothing, not even that a poll exists.
+ */
+export class WrongPin extends Schema.TaggedError<WrongPin>()(
+  'WrongPin',
+  {},
+  { httpApiStatus: 401 },
+) {}
+
+/**
+ * The PIN gate. It runs before an endpoint's own code and lets a request through only with the
+ * poll's PIN (`pinHeader`) or its management secret (`managementKeyHeader`), for the poll named by
+ * the `:code` in the endpoint's path. The server keeps no sessions: every request proves itself.
+ *
+ * The gate is attached to the whole `PlayerGroup`, not to endpoints one by one. See `PlayerGroup`.
+ */
+export class PlayerGate extends HttpApiMiddleware.Service<PlayerGate>()('compromise/PlayerGate', {
+  error: WrongPin,
+}) {}
+
 const createPoll = HttpApiEndpoint.post('createPoll', '/polls', {
   payload: CreatePollPayload,
   success: Schema.Struct({ code: PollCode, managementKey: Schema.String }),
@@ -50,7 +78,23 @@ const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
   error: PollNotFound,
 });
 
-export const PollsGroup = HttpApiGroup.make('polls').add(createPoll).add(getPoll);
+/** Open to anyone: creating a poll needs no PIN, because there is nothing to protect yet. */
+export const PollsGroup = HttpApiGroup.make('polls').add(createPoll);
+
+/**
+ * Everything a player can do. THIS IS THE SEAM FOR THE PIN GATE: add a player endpoint to this
+ * group, before `.middleware(PlayerGate)`, with `:code` in its path, and it is gated with nothing
+ * else to do.
+ *
+ * `.middleware` only covers the endpoints added before it, so it must stay the last call. The test
+ * in `apps/compromise-server/src/Gate.test.ts` reads the whole contract. It fails for any endpoint
+ * the gate does not cover unless that endpoint is named as open on purpose, and for any gated
+ * endpoint that lets a request through without the PIN.
+ */
+export const PlayerGroup = HttpApiGroup.make('player').add(getPoll).middleware(PlayerGate);
 
 /** Declared once: the Worker serves it and the web app derives its client from it. */
-export class CompromiseApi extends HttpApi.make('CompromiseApi').add(PollsGroup).prefix('/api') {}
+export class CompromiseApi extends HttpApi.make('CompromiseApi')
+  .add(PollsGroup)
+  .add(PlayerGroup)
+  .prefix('/api') {}

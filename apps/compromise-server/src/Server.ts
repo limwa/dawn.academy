@@ -1,12 +1,10 @@
 import * as Cloudflare from '@alchemy.run/cloudflare';
-import { CompromiseApi } from '@dawn.academy/compromise/Api';
 import * as Http from 'alchemy/Http';
 import * as Effect from 'effect/Effect';
-import * as HttpApiBuilder from 'effect/http-api/HttpApiBuilder';
 import * as HttpRouter from 'effect/http/HttpRouter';
 import * as Layer from 'effect/Layer';
 
-import { makePollHandlers } from './Handlers.ts';
+import { makeApiLayer } from './Handlers.ts';
 import Poll from './Poll.ts';
 
 export default class Server extends Cloudflare.Worker<Server>()(
@@ -17,16 +15,13 @@ export default class Server extends Cloudflare.Worker<Server>()(
   Effect.gen(function* () {
     const polls = yield* Poll;
 
-    const handlers = makePollHandlers({
-      create: (code, poll) => polls.getByName(code).create(poll),
-      get: (code) => polls.getByName(code).get(),
-    });
-
+    // `makeApiLayer` is the whole API, PIN gate included.
     const api = yield* HttpRouter.toHttpEffect(
-      HttpApiBuilder.layer(CompromiseApi).pipe(
-        Layer.provide(handlers),
-        Layer.provide(Http.Platform),
-      ),
+      makeApiLayer({
+        create: (code, poll) => polls.getByName(code).create(poll),
+        checkAccess: (code, presented) => polls.getByName(code).checkAccess(presented),
+        get: (code) => polls.getByName(code).get(),
+      }).pipe(Layer.provide(Http.Platform)),
     );
 
     return { fetch: api };
