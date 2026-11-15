@@ -26,7 +26,10 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
       /** Why a response cannot be read or stored here, or null when this poll has that name. */
       const missingTarget = (entryId: string) =>
         Effect.gen(function* () {
-          if ((yield* db.select({ id: poll.id }).from(poll).where(eq(poll.id, POLL_ROW_ID))).length === 0) {
+          if (
+            (yield* db.select({ id: poll.id }).from(poll).where(eq(poll.id, POLL_ROW_ID)))
+              .length === 0
+          ) {
             return 'NoSuchPoll' as const;
           }
           const entries = yield* db

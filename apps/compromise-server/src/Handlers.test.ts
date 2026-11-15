@@ -13,16 +13,14 @@ import * as HttpServer from 'effect/http/HttpServer';
 import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
-import {
-  makePollHandlers,
-  type NewPoll,
-  type PollStore,
-  type StoredResponse,
-} from './Handlers.ts';
+import { makePollHandlers, type NewPoll, type PollStore, type StoredResponse } from './Handlers.ts';
 
 interface Held {
   readonly poll: NewPoll;
-  readonly responses: Map<string, StoredResponse & { firstSubmittedAt: number; lastChangedAt: number }>;
+  readonly responses: Map<
+    string,
+    StoredResponse & { firstSubmittedAt: number; lastChangedAt: number }
+  >;
 }
 
 /** An in-memory store standing in for the poll objects. */

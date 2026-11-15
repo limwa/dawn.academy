@@ -6,6 +6,7 @@ import {
   addRow,
   cellAvailability,
   describeCoverage,
+  suggestRow,
   normalise,
   parseTime,
   removeRow,
@@ -414,5 +415,29 @@ describe('cellAvailability', () => {
     expect(cells[parseTime('23:00') / 5]).toBe('always');
     expect(cells[parseTime('00:00') / 5]).toBe('usually');
     expect(cells[parseTime('02:00') / 5]).toBe('never');
+  });
+});
+
+describe('suggestRow', () => {
+  it('suggests two hours of Always from 18:00 when that evening is free', () => {
+    expect(suggestRow([])).toEqual({ from: '18:00', to: '20:00', level: 'always' });
+  });
+
+  it('suggests the middle of the largest gap when the usual evening is taken', () => {
+    const rows = [{ from: '17:00', to: '21:00', level: 'usually' }] as const;
+    // The largest gap is 21:00 to 17:00 the next day: 20 hours, so the two hours in its middle, 06:00 to 08:00.
+    expect(suggestRow(rows)).toEqual({ from: '06:00', to: '08:00', level: 'always' });
+  });
+
+  it('fits a gap smaller than two hours', () => {
+    const rows = [
+      { from: '00:00', to: '18:00', level: 'always' },
+      { from: '19:00', to: '00:00', level: 'always' },
+    ] as const;
+    expect(suggestRow(rows)).toEqual({ from: '18:00', to: '19:00', level: 'always' });
+  });
+
+  it('suggests nothing when the whole day is taken', () => {
+    expect(suggestRow([{ from: '00:00', to: '00:00', level: 'always' }])).toBeNull();
   });
 });

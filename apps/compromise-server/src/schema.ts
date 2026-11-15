@@ -25,8 +25,6 @@ export const rosterEntry = sqliteTable('roster_entry', {
   position: integer('position').notNull(),
 });
 
-
-
 /**
  * At most one per roster entry. Removing the entry removes its response.
  *
