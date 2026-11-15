@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Availability,
   addRow,
+  cellAvailability,
   describeCoverage,
   normalise,
   parseTime,
@@ -389,5 +390,29 @@ describe('Row and Rows schemas', () => {
     expect(MAX_ROWS).toBe(24);
     expect(decodeRows(Array.from({ length: 24 }, () => row))).toHaveLength(24);
     expect(() => decodeRows(Array.from({ length: 25 }, () => row))).toThrow();
+  });
+});
+
+describe('cellAvailability', () => {
+  it('derives one availability for each of the 288 five-minute cells of the local day', () => {
+    const cells = cellAvailability([{ from: '18:00', to: '20:30', level: 'usually' }]);
+
+    expect(cells).toHaveLength(SLOTS_PER_DAY);
+    expect(cells[parseTime('17:55') / 5]).toBe('never');
+    expect(cells[parseTime('18:00') / 5]).toBe('usually');
+    expect(cells[parseTime('20:25') / 5]).toBe('usually');
+    expect(cells[parseTime('20:30') / 5]).toBe('never');
+  });
+
+  it('wraps past midnight and lets later rows replace earlier ones', () => {
+    const cells = cellAvailability([
+      { from: '22:00', to: '02:00', level: 'usually' },
+      { from: '23:00', to: '00:00', level: 'always' },
+    ]);
+
+    expect(cells[parseTime('22:55') / 5]).toBe('usually');
+    expect(cells[parseTime('23:00') / 5]).toBe('always');
+    expect(cells[parseTime('00:00') / 5]).toBe('usually');
+    expect(cells[parseTime('02:00') / 5]).toBe('never');
   });
 });
