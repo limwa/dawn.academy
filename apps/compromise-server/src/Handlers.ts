@@ -39,6 +39,9 @@ export interface PresentedCredentials {
   readonly managementKeyHash: string | undefined;
 }
 
+/** The three answers to "may this request open that poll?". A missing poll is not a refusal. */
+export type AccessDecision = 'granted' | 'refused' | 'missing';
+
 /**
  * The one rule for opening a poll: its PIN, or its management secret. Nothing empty ever matches,
  * so a poll stored before PINs existed and a request that sent nothing cannot meet in the middle.
@@ -46,29 +49,36 @@ export interface PresentedCredentials {
 export const decideAccess = (
   poll: { readonly pin: string; readonly managementKeyHash: string },
   presented: PresentedCredentials,
-): boolean =>
+): 'granted' | 'refused' =>
   (presented.pin !== undefined && presented.pin !== '' && presented.pin === poll.pin) ||
   (presented.managementKeyHash !== undefined &&
     presented.managementKeyHash !== '' &&
-    presented.managementKeyHash === poll.managementKeyHash);
+    presented.managementKeyHash === poll.managementKeyHash)
+    ? 'granted'
+    : 'refused';
 
 /** Where polls live. In production, one Durable Object per code. */
 export interface PollStore {
   /** Resolves to false, storing nothing, when the code is already in use. */
   readonly create: (code: string, poll: NewPoll) => Effect.Effect<boolean>;
   /**
-   * Whether the credentials open this poll. Resolves to false for a code nobody created, exactly as
-   * for a wrong PIN. The check runs inside the poll's object, next to the PIN it compares against.
+   * Whether the credentials open this poll. Resolves to 'missing' for a code nobody created, which
+   * is not the same as 'refused': a code's existence is not secret, only the poll's contents are.
+   * The check runs inside the poll's object, next to the PIN it compares against.
    */
-  readonly checkAccess: (code: string, presented: PresentedCredentials) => Effect.Effect<boolean>;
+  readonly checkAccess: (
+    code: string,
+    presented: PresentedCredentials,
+  ) => Effect.Effect<AccessDecision>;
   /** Resolves to null when nobody created a poll under this code. Callers have passed the gate. */
   readonly get: (code: string) => Effect.Effect<StoredPoll | null>;
 }
 
 /**
  * The gate itself, for every endpoint in `PlayerGroup`. It reads the PIN or the management secret
- * from the request headers and the poll code from the route, and refuses with `WrongPin` unless the
- * poll's object accepts them. A route without a `:code` is refused too, so the gate fails closed.
+ * from the request headers and the poll code from the route. It fails with `PollNotFound` for a code
+ * nobody created, before looking at any credential, and with `WrongPin` unless the poll's object
+ * accepts them. A route without a `:code` is refused too, so the gate fails closed.
  */
 export const makePlayerGate = (store: PollStore) =>
   Layer.succeed(PlayerGate, (httpEffect) =>
@@ -85,8 +95,9 @@ export const makePlayerGate = (store: PollStore) =>
             ? undefined
             : yield* Effect.promise(() => hashManagementKey(managementKey)),
       };
-      const granted = yield* store.checkAccess(code, presented);
-      if (!granted) return yield* Effect.fail(new WrongPin());
+      const decision = yield* store.checkAccess(code, presented);
+      if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
+      if (decision === 'refused') return yield* Effect.fail(new WrongPin());
       return yield* httpEffect;
     }),
   );

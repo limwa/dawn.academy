@@ -61,8 +61,8 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             )
             .pipe(Effect.orDie),
         /**
-         * Whether the credentials open this poll. False when no poll was ever created here, so an
-         * empty object refuses exactly as a wrong PIN does and stores nothing.
+         * Whether the credentials open this poll. 'missing' when no poll was ever created here, so an
+         * empty object answers without storing anything.
          */
         checkAccess: (presented: PresentedCredentials) =>
           Effect.gen(function* () {
@@ -71,7 +71,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
               .from(poll)
               .where(eq(poll.id, POLL_ROW_ID));
             const found = rows[0];
-            return found !== undefined && decideAccess(found, presented);
+            return found === undefined ? ('missing' as const) : decideAccess(found, presented);
           }).pipe(Effect.orDie),
         /** Resolves to null when nobody created a poll under this object's name. */
         get: () =>

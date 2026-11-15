@@ -287,6 +287,22 @@ describe('opening a poll link', () => {
     );
   });
 
+  test('a code nobody created ends up as no such poll after any PIN is typed, not as a wrong PIN', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll('zzzzzz'),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      message(Message.UpdatedPinAttempt({ value: '0000' })),
+      message(Message.SubmittedPin()),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({ lookup: { _tag: 'NoSuchPoll' } });
+      }),
+    );
+  });
+
   test('a server that cannot be reached is not mistaken for a wrong PIN', () => {
     story(
       update,

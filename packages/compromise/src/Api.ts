@@ -41,8 +41,9 @@ export const pinHeader = 'x-poll-pin';
 export const managementKeyHeader = 'x-management-key';
 
 /**
- * The PIN is missing or wrong, the management key is wrong, or no poll exists under the code.
- * The cases look the same on purpose: a refusal must reveal nothing, not even that a poll exists.
+ * The PIN is missing or wrong, or the management key is wrong. The cases look the same on purpose:
+ * a refusal must reveal nothing about the poll. That a poll exists is not secret, though: a code
+ * nobody created gets `PollNotFound` instead, whatever the request brought.
  */
 export class WrongPin extends Schema.TaggedError<WrongPin>()(
   'WrongPin',
@@ -58,7 +59,7 @@ export class WrongPin extends Schema.TaggedError<WrongPin>()(
  * The gate is attached to the whole `PlayerGroup`, not to endpoints one by one. See `PlayerGroup`.
  */
 export class PlayerGate extends HttpApiMiddleware.Service<PlayerGate>()('compromise/PlayerGate', {
-  error: WrongPin,
+  error: [PollNotFound, WrongPin],
 }) {}
 
 const createPoll = HttpApiEndpoint.post('createPoll', '/polls', {

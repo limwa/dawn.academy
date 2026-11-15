@@ -134,15 +134,25 @@ describe('every gated endpoint', () => {
     }
   });
 
-  test('cannot tell a code nobody created from a wrong PIN', async () => {
-    const { call } = await setup();
+  test('says there is no such poll for a code nobody created, whatever credentials it brings', async () => {
+    const { call, managementKey, calls } = await setup();
+    const attempts: ReadonlyArray<Record<string, string>> = [
+      {},
+      { [pinHeader]: '1234' },
+      { [pinHeader]: '9999' },
+      { [managementKeyHeader]: managementKey },
+    ];
     for (const { endpoint } of gatedEndpoints()) {
-      const response = await call(endpoint.method, pathFor(endpoint, 'zzzzzz'), {
-        [pinHeader]: '1234',
-      });
-      expect(response.status, endpoint.identifier).toBe(401);
-      expect(await response.json(), endpoint.identifier).toMatchObject({ _tag: 'WrongPin' });
+      for (const headers of attempts) {
+        const response = await call(endpoint.method, pathFor(endpoint, 'zzzzzz'), headers);
+        expect(response.status, endpoint.identifier).toBe(404);
+        expect(await response.json(), endpoint.identifier).toMatchObject({
+          _tag: 'PollNotFound',
+          code: 'zzzzzz',
+        });
+      }
     }
+    expect(calls.get).toBe(0);
   });
 
   test('lets the right PIN through', async () => {

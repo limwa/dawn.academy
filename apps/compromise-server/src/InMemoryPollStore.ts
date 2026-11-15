@@ -16,7 +16,7 @@ export const makeInMemoryPollStore = () => {
     checkAccess: (code, presented) =>
       Effect.sync(() => {
         const poll = created.get(code);
-        return poll !== undefined && decideAccess(poll, presented);
+        return poll === undefined ? 'missing' : decideAccess(poll, presented);
       }),
     get: (code) =>
       Effect.sync(() => {
