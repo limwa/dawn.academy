@@ -1,3 +1,4 @@
+import type { ManagedSlotRule } from '@dawn.academy/compromise/Api';
 import { Option } from 'effect';
 import { Command, given, message, model, story } from 'foldkit/story';
 import { describe, expect, test } from 'vitest';
@@ -15,9 +16,11 @@ import {
   RemoveName,
   RenameName,
   SaveSettings,
+  SaveSlotRules,
   SetClosed,
   update,
 } from './Manage';
+import { Message as SlotRulesEditorMessage } from './SlotRulesEditor';
 
 const poll = {
   allianceName: 'Dawn',
@@ -28,7 +31,7 @@ const poll = {
     { id: 'b', name: 'Ben', responded: false },
   ],
   responseCount: 1,
-  slotRules: [],
+  slotRules: [] as ReadonlyArray<ManagedSlotRule>,
 };
 
 const loading: Model = init('abc234', 's3cret').model;
@@ -372,6 +375,101 @@ describe('deleting the poll', () => {
       message(Message.ClickedConfirmDeletePoll()),
       Command.expectNone(),
       model((current) => expect(current.load._tag).toBe('Ready')),
+    );
+  });
+});
+
+describe('slot rules', () => {
+  const disableRule = { _tag: 'Disable', from: 216, to: 228, addedAt: 1_000 } as const;
+  const noteRule = {
+    _tag: 'Note',
+    from: 100,
+    to: 110,
+    direction: 'later',
+    time: 120,
+    addedAt: 2_000,
+  } as const;
+
+  test('opens with the rules the server holds', () => {
+    const current = ready({ slotRules: [{ rule: disableRule, answeredBefore: 0 }] });
+    expect(readyOf(current).rules).toEqual([{ _tag: 'Disable', from: 216, to: 228 }]);
+  });
+
+  test('editing the list sends nothing until the poll creator saves', () => {
+    story(
+      update,
+      given(ready()),
+      message(Message.GotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
+      Command.expectNone(),
+      model((current) => {
+        expect(readyOf(current).rules).toEqual([{ _tag: 'Disable', from: 216, to: 216 }]);
+      }),
+    );
+  });
+
+  test('saving sends the rules without times, with the key, and keeps what the server returns', () => {
+    story(
+      update,
+      given(ready()),
+      message(Message.GotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
+      message(Message.SubmittedRules()),
+      Command.resolve(
+        SaveSlotRules({
+          code: 'abc234',
+          key: 's3cret',
+          slotRules: [{ _tag: 'Disable', from: 216, to: 216 }],
+        }),
+        Message.SucceededSaveRules({
+          slotRules: [
+            { rule: { _tag: 'Disable', from: 216, to: 216, addedAt: 5_000 }, answeredBefore: 0 },
+          ],
+        }),
+      ),
+      model((current) => {
+        expect(readyOf(current)).toMatchObject({
+          rulesStatus: { _tag: 'Saved' },
+          savedRules: [{ rule: { addedAt: 5_000 } }],
+        });
+      }),
+    );
+  });
+
+  test('a refused list stays as typed, with the problems', () => {
+    story(
+      update,
+      given(ready()),
+      message(Message.GotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
+      message(Message.SubmittedRules()),
+      Command.resolve(
+        SaveSlotRules,
+        Message.RejectedSaveRules({ problems: [{ _tag: 'NoteTimeInsideRange', position: 0 }] }),
+      ),
+      model((current) => {
+        expect(readyOf(current).rulesStatus).toEqual({
+          _tag: 'Rejected',
+          problems: [{ _tag: 'NoteTimeInsideRange', position: 0 }],
+        });
+        expect(readyOf(current).rules).toHaveLength(1);
+      }),
+    );
+  });
+
+  test('a second save while saving sends nothing', () => {
+    const first = update(ready(), Message.SubmittedRules());
+    expect(first.commands).toHaveLength(1);
+    expect(update(first.model, Message.SubmittedRules()).commands ?? []).toEqual([]);
+  });
+
+  test('a refresh keeps the rules being edited and updates the saved ones', () => {
+    story(
+      update,
+      given(ready()),
+      message(Message.GotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
+      message(Message.LoadedPoll({ ...poll, slotRules: [{ rule: noteRule, answeredBefore: 1 }] })),
+      model((current) => {
+        expect(readyOf(current).rules).toHaveLength(1);
+        expect(readyOf(current).savedRules).toEqual([{ rule: noteRule, answeredBefore: 1 }]);
+      }),
     );
   });
 });

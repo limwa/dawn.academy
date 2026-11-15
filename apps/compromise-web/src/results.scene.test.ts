@@ -88,6 +88,40 @@ describe('the results screen of the poll creator', () => {
     );
   });
 
+  test('repeats the note of a selected schedule beside it, in the viewer’s time', () => {
+    const [best, ...rest] = sampleResults.selection!.options;
+    const noted = withAdded({
+      options: [
+        {
+          ...best!,
+          notes: { bt1: null, bt2: { direction: 'later', time: 22 * 12 } },
+        },
+        ...rest,
+      ],
+    });
+    scene(
+      { update, view },
+      given(resultsModel(noted)),
+      expect(text('BT2: On some days, this hunt starts later, at 22:00.')).toExist(),
+      click(role('button', { name: 'Show my time' })),
+      // The test viewer is in Asia/Kolkata, UTC+5:30.
+      expect(text('BT2: On some days, this hunt starts later, at 03:30.')).toExist(),
+    );
+  });
+
+  test('shows no note when the schedule has none', () => {
+    scene({ update, view }, given(resultsModel()), expect(text(/On some days/)).not.toExist());
+  });
+
+  test('says why there is no schedule when every slot is disabled, though players responded', () => {
+    scene(
+      { update, view },
+      given(resultsModel({ ...sampleResults, selection: null })),
+      expect(text('Every slot is disabled, so no schedule can be selected.')).toExist(),
+      expect(text('No result yet. Nobody has responded.')).not.toExist(),
+    );
+  });
+
   test('does not flag a hunt that adds somebody', () => {
     scene({ update, view }, given(resultsModel()), expect(text(/adds nobody/)).not.toExist());
   });

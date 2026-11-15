@@ -1,6 +1,7 @@
 import { Option } from 'effect';
 import {
   all,
+  change,
   Command,
   click,
   expect,
@@ -16,8 +17,15 @@ import {
 } from 'foldkit/scene';
 import { describe, test } from 'vitest';
 
-import { type Model, update, view } from './main';
-import { FetchManagedPoll, Message as ManageMessage, RemoveName, SaveSettings } from './Manage';
+import { FetchResults, Message, type Model, update, view } from './main';
+import {
+  FetchManagedPoll,
+  Message as ManageMessage,
+  RemoveName,
+  SaveSettings,
+  SaveSlotRules,
+} from './Manage';
+import { sampleResults } from './results.fixture';
 
 const origin = 'https://compromise.dawn.academy';
 
@@ -245,6 +253,122 @@ describe('players after closing', () => {
       }),
       expect(text(/This poll is closed/)).toExist(),
       expectAll(all.selector('li')).toHaveCount(0),
+    );
+  });
+});
+
+describe('slot rules on the management page', () => {
+  const savedNote = {
+    rule: {
+      _tag: 'Note' as const,
+      from: 216,
+      to: 228,
+      direction: 'later' as const,
+      time: 240,
+      addedAt: 5_000,
+    },
+    answeredBefore: 1,
+  };
+  const draftNote = {
+    _tag: 'Note' as const,
+    from: 216,
+    to: 228,
+    direction: 'later' as const,
+    time: 240,
+  };
+
+  test('lists the rules in UTC and offers to add one', () => {
+    scene(
+      { update, view },
+      given(manageModel()),
+      expect(role('heading', { name: 'Slot rules' })).toExist(),
+      expect(text('No rules yet. Every slot can be selected.')).toExist(),
+      click(role('button', { name: '+ Add a rule' })),
+      expect(label('First start, rule 1 (UTC)')).toHaveValue('18:00'),
+      expect(label('Last start, rule 1 (UTC)')).toHaveValue('18:00'),
+      expect(label('What rule 1 does')).toExist(),
+    );
+  });
+
+  test('a note has a time field; turning it back into a disabling rule takes the field away', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [draftNote], savedRules: [savedNote] })),
+      expect(label('Starts at, rule 1 (UTC)')).toHaveValue('20:00'),
+      change(label('What rule 1 does'), 'disable'),
+      expect(label('Starts at, rule 1 (UTC)')).not.toExist(),
+    );
+  });
+
+  test('warns, for a note that is new, how many players already responded without seeing it', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [draftNote], savedRules: [] })),
+      expect(
+        text('Rule 1: 1 player already responded and will not have seen this note.'),
+      ).toExist(),
+    );
+  });
+
+  test('warns, for a saved note, how many responded before it existed', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [draftNote], savedRules: [savedNote] })),
+      expect(text('Rule 1: 1 player responded before this note existed.')).toExist(),
+    );
+  });
+
+  test('warns about no one when nobody answered before the note', () => {
+    scene(
+      { update, view },
+      given(
+        manageModel({
+          rules: [draftNote],
+          savedRules: [{ ...savedNote, answeredBefore: 0 }],
+        }),
+      ),
+      expect(text(/responded before this note existed/)).not.toExist(),
+      expect(text(/will not have seen this note/)).not.toExist(),
+    );
+  });
+
+  test('a disabling rule needs no warning', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [{ _tag: 'Disable', from: 216, to: 228 }], savedRules: [] })),
+      expect(text(/will not have seen/)).not.toExist(),
+    );
+  });
+
+  test('names a note whose time is inside its range, before saving', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [{ ...draftNote, time: 220 }], savedRules: [] })),
+      expect(text('The time in rule 1 must be outside the range the rule covers.')).toExist(),
+    );
+  });
+
+  test('saving sends the rules and says they were saved', () => {
+    scene(
+      { update, view },
+      given(manageModel({ rules: [draftNote], savedRules: [] })),
+      click(role('button', { name: 'Save rules' })),
+      Command.resolve(
+        SaveSlotRules,
+        ManageMessage.SucceededSaveRules({
+          slotRules: [{ rule: { ...draftNote, addedAt: 9_000 }, answeredBefore: 0 }],
+        }),
+      ),
+      // Saved rules change what is selected, so the results are read again.
+      Command.resolve(
+        FetchResults,
+        Message.SucceededFetchResults({
+          results: sampleResults,
+          deviceTimeZone: 'UTC',
+          deviceOffset: 0,
+        }),
+      ),
+      expect(text('Rules saved.')).toExist(),
     );
   });
 });

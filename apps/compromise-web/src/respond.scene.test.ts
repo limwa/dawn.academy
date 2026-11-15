@@ -1,3 +1,4 @@
+import type { SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import { Option } from 'effect';
 import {
   all,
@@ -26,7 +27,10 @@ const roster = [
   { id: 'b', name: 'Ben', responded: true },
 ] as const;
 
-const pollModel = (step: object = { _tag: 'Picking', saved: false }): Model => ({
+const pollModel = (
+  step: object = { _tag: 'Picking', saved: false },
+  slotRules: ReadonlyArray<SlotRuleInput> = [],
+): Model => ({
   language: 'en',
   origin: 'https://compromise.dawn.academy',
   page: {
@@ -38,7 +42,7 @@ const pollModel = (step: object = { _tag: 'Picking', saved: false }): Model => (
       roster,
       responseCount: 1,
       closed: false,
-      slotRules: [],
+      slotRules,
       search: '',
       pin: '1234',
       step,
@@ -287,6 +291,107 @@ describe('submitting', () => {
       { update, view },
       given(responding({ ...seed, showUtc: true })),
       expectAll(all.selector('input[type="time"]')).toHaveCount(4),
+    );
+  });
+});
+
+describe('slot rules under the rows', () => {
+  const at = (hours: number, minutes = 0): number => (hours * 60 + minutes) / 5;
+  // The seed rows, in Lisbon in summer (UTC+1): 17:00 to 19:30 UTC always, 19:30 to 21:30 UTC usually.
+  const disabled: SlotRuleInput = { _tag: 'Disable', from: at(17), to: at(17, 30) };
+  const later: SlotRuleInput = {
+    _tag: 'Note',
+    from: at(20),
+    to: at(20, 30),
+    direction: 'later',
+    time: at(22),
+  };
+  const earlier: SlotRuleInput = {
+    _tag: 'Note',
+    from: at(17, 30),
+    to: at(18),
+    direction: 'earlier',
+    time: at(16, 30),
+  };
+  const withRules = (rules: ReadonlyArray<SlotRuleInput>, form = seed) =>
+    pollModel({ _tag: 'Responding', entry: roster[0], form }, rules);
+
+  test('says nothing when no rule meets the rows', () => {
+    scene(
+      { update, view },
+      given(withRules([])),
+      expect(text(/Your answer is kept/)).not.toExist(),
+      expect(text(/On some days/)).not.toExist(),
+    );
+  });
+
+  test('a disabled slot says the answer is kept but not being considered right now', () => {
+    scene(
+      { update, view },
+      given(withRules([disabled])),
+      expect(text('Your answer is kept, but it is not being considered right now.')).toExist(),
+    );
+  });
+
+  test('a note states its time in the player’s local time', () => {
+    scene(
+      { update, view },
+      given(withRules([later])),
+      // 22:00 UTC is 23:00 in Lisbon in summer.
+      expect(text('On some days, this hunt starts later, at 23:00.')).toExist(),
+    );
+    scene(
+      { update, view },
+      given(withRules([earlier])),
+      // 16:30 UTC is 17:30 in Lisbon.
+      expect(text('On some days, this hunt starts earlier, at 17:30.')).toExist(),
+    );
+  });
+
+  test('the UTC button shows the note’s time in UTC, and back', () => {
+    scene(
+      { update, view },
+      given(withRules([later])),
+      click(role('button', { name: 'Show UTC' })),
+      expect(text('On some days, this hunt starts later, at 22:00.')).toExist(),
+      click(role('button', { name: 'Show my time' })),
+      expect(text('On some days, this hunt starts later, at 23:00.')).toExist(),
+    );
+  });
+
+  test('the same rule lands on a different local time in winter', () => {
+    const winterNow = Date.UTC(2026, 0, 15, 12, 0); // Lisbon is UTC+0
+    const winter = formFromStored(
+      { rows: seed.rows, timeZone: 'Europe/Lisbon' },
+      'Europe/Lisbon',
+      winterNow,
+    );
+    scene(
+      { update, view },
+      given(withRules([later], winter)),
+      expect(text('On some days, this hunt starts later, at 22:00.')).toExist(),
+      expect(text('On some days, this hunt starts later, at 23:00.')).not.toExist(),
+    );
+  });
+
+  test('the same local row meets a rule in summer and not in winter', () => {
+    const winterNow = Date.UTC(2026, 0, 15, 12, 0);
+    const winter = formFromStored(
+      { rows: seed.rows, timeZone: 'Europe/Lisbon' },
+      'Europe/Lisbon',
+      winterNow,
+    );
+    // 17:00 to 17:30 UTC is 18:00 to 18:30 in Lisbon in summer, but 17:00 to 17:30 in winter,
+    // before the first row of the seed starts.
+    scene(
+      { update, view },
+      given(withRules([disabled], winter)),
+      expect(text('Your answer is kept, but it is not being considered right now.')).not.toExist(),
+    );
+    scene(
+      { update, view },
+      given(withRules([disabled])),
+      expect(text('Your answer is kept, but it is not being considered right now.')).toExist(),
     );
   });
 });
