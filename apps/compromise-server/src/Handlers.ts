@@ -273,12 +273,15 @@ export const noVisitorLimits: VisitorLimits = {
 /** Where Cloudflare puts the visitor's address on a request. */
 export const visitorAddressHeader = 'cf-connecting-ip';
 
-/** Stands in for a request that carries no address, as in local development. */
-const unknownVisitor = 'unknown';
-
-/** The key a visitor is limited under, from the request. It is used as a key only. */
+/**
+ * The key a visitor is limited under, from the request. It is used as a key only.
+ *
+ * NOTE: A request that carries no address (local development, or a forward that dropped the header)
+ * is not limited per visitor at all. Sharing one key would let five wrong PINs from anyone hold every
+ * such visitor, the right PIN included. The poll's own count of wrong PINs still applies.
+ */
 const visitorOf = (request: { readonly headers: Record<string, string | undefined> }) =>
-  request.headers[visitorAddressHeader] ?? unknownVisitor;
+  request.headers[visitorAddressHeader];
 
 /** What the request brought, and the poll it is for. A route without a `:code` yields no code, so a gate that gets none fails closed. */
 const credentialsOf = (acceptPin: boolean) =>
@@ -315,7 +318,7 @@ export const makePlayerGate = (store: PollStore, limits: VisitorLimits) => {
       const visitor = visitorOf(request);
       // Only a PIN that was tried is an attempt: a request that brought none is not one.
       const triedPin = presented.pin !== undefined && presented.pin !== '';
-      if (triedPin && blocked.isBlocked(visitor, now)) {
+      if (triedPin && visitor !== undefined && blocked.isBlocked(visitor, now)) {
         const withoutPin = yield* store.checkAccess(code, { ...presented, pin: undefined }, now);
         if (withoutPin === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
         if (withoutPin !== 'granted') return yield* Effect.fail(new TooManyAttempts());
@@ -326,7 +329,7 @@ export const makePlayerGate = (store: PollStore, limits: VisitorLimits) => {
       if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
       if (decision === 'locked') return yield* Effect.fail(new TooManyAttempts());
       if (decision === 'refused') {
-        if (triedPin && !(yield* limits.wrongPin(visitor))) {
+        if (triedPin && visitor !== undefined && !(yield* limits.wrongPin(visitor))) {
           blocked.block(visitor, now);
           return yield* Effect.fail(new TooManyAttempts());
         }
@@ -361,10 +364,9 @@ export const makePollHandlers = (store: PollStore, limits: VisitorLimits) =>
   HttpApiBuilder.group(CompromiseApi, 'polls', (group) =>
     group.handle('createPoll', ({ payload }) =>
       Effect.gen(function* () {
-        // Before anything is stored. A request that carries no address (a test) shares one key.
         const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-        const visitor = request._tag === 'Some' ? visitorOf(request.value) : unknownVisitor;
-        if (!(yield* limits.createPoll(visitor))) {
+        const visitor = request._tag === 'Some' ? visitorOf(request.value) : undefined;
+        if (visitor !== undefined && !(yield* limits.createPoll(visitor))) {
           return yield* Effect.fail(new TooManyAttempts());
         }
 

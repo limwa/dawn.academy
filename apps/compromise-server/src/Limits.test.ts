@@ -404,3 +404,24 @@ describe('a poll nobody uses deletes itself', () => {
     expect([...s.timers.keys()]).toEqual([s.code]);
   });
 });
+
+describe('a request that carries no address', () => {
+  test('is not limited per visitor, so visitors without an address never share one budget', async () => {
+    const s = await setup();
+    for (let i = 0; i < 6; i += 1) {
+      const wrong = await s.call('GET', `/api/polls/${s.code}`, { [pinHeader]: '0000' });
+      expect(wrong.status).toBe(401);
+    }
+    expect((await s.call('GET', `/api/polls/${s.code}`, { [pinHeader]: '1234' })).status).toBe(200);
+
+    for (let i = 0; i < 6; i += 1) {
+      const created = await s.call(
+        'POST',
+        '/api/polls',
+        {},
+        { allianceName: 'Dawn', roster: 'Ana\nBen', pin: '1234' },
+      );
+      expect(created.status).toBe(200);
+    }
+  });
+});
