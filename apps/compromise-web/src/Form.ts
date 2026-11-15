@@ -11,6 +11,8 @@ import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone'
 import { Option, Schema } from 'effect';
 import { defineTaggedUnion } from 'foldkit/schema';
 
+import { minutesOfInput } from './TimeField';
+
 /** Where submitting the response stands. */
 export const Submission = defineTaggedUnion({
   Idle: {},
@@ -88,14 +90,9 @@ export const noteTime = (form: Form, slot: number): Time =>
  * input holds no time.
  */
 export const enteredTime = (form: Form, value: string): Option.Option<Time> =>
-  /^\d{2}:\d{2}$/.test(value)
-    ? Option.some(
-        formatTime(
-          Math.round(parseTime(value as Time) / SLOT_MINUTES) * SLOT_MINUTES +
-            (form.showUtc ? offset(form) : 0),
-        ),
-      )
-    : Option.none();
+  Option.map(minutesOfInput(value), (minutes) =>
+    formatTime(minutes + (form.showUtc ? offset(form) : 0)),
+  );
 
 /** A zone's name as people read it. */
 export const zoneLabel = (timeZone: string): string => timeZone.replaceAll('_', ' ');

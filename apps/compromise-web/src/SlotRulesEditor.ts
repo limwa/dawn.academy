@@ -1,10 +1,4 @@
-import {
-  formatTime,
-  parseTime,
-  SLOT_MINUTES,
-  SLOTS_PER_DAY,
-  type Time,
-} from '@dawn.academy/compromise/Availability';
+import { formatTime, SLOT_MINUTES, SLOTS_PER_DAY } from '@dawn.academy/compromise/Availability';
 import {
   MAX_SLOT_RULES,
   type SlotRuleInput,
@@ -16,7 +10,7 @@ import { defineMessageUnion } from 'foldkit/message';
 
 import type { Messages } from './Catalogue';
 import { fieldStyle, problemView } from './Shared';
-import { timeField } from './TimeField';
+import { minutesOfInput, timeField } from './TimeField';
 
 /**
  * The editor of a list of slot rules, shared by the creation screen and the management page. It
@@ -43,9 +37,7 @@ const newRule: SlotRuleInput = { _tag: 'Disable', from: 216, to: 216 };
 
 /** The slot a time input reports, or nothing when it holds no time. Times are to 5 minutes. */
 export const slotOfInput = (value: string): Option.Option<number> =>
-  /^\d{2}:\d{2}$/.test(value)
-    ? Option.some(Math.round(parseTime(value as Time) / SLOT_MINUTES) % SLOTS_PER_DAY)
-    : Option.none();
+  Option.map(minutesOfInput(value), (minutes) => (minutes / SLOT_MINUTES) % SLOTS_PER_DAY);
 
 /** The `HH:MM` of a slot, for a time input. */
 export const inputOfSlot = (slot: number): string => formatTime(slot * SLOT_MINUTES);

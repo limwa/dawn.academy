@@ -249,7 +249,9 @@ const chartView = <Message>(
       ),
       h.p(
         [h.Class('text-xs')],
-        [`${t.chartCaption}${selection.disabled.length > 0 ? ` ${t.chartDisabledCaption}` : ''}`],
+        [
+          `${t.chartCaption}${Array.isReadonlyArrayNonEmpty(selection.disabled) ? ` ${t.chartDisabledCaption}` : ''}`,
+        ],
       ),
     ],
   );
@@ -450,21 +452,20 @@ const loadedView = <Message>(
     [h.Class('text-sm')],
     [t.respondedOfRoster(results.responseCount, results.rosterSize)],
   );
-  const noResponse =
-    results.noResponse.length === 0
-      ? []
-      : [
-          h.section(
-            [h.Class('flex flex-col gap-2')],
-            [
-              h.h2(
-                [h.Class('text-sm font-bold uppercase')],
-                [t.noResponseHeading(results.noResponse.length)],
-              ),
-              nameList(results.noResponse, h),
-            ],
-          ),
-        ];
+  const noResponse = Array.isReadonlyArrayEmpty(results.noResponse)
+    ? []
+    : [
+        h.section(
+          [h.Class('flex flex-col gap-2')],
+          [
+            h.h2(
+              [h.Class('text-sm font-bold uppercase')],
+              [t.noResponseHeading(results.noResponse.length)],
+            ),
+            nameList(results.noResponse, h),
+          ],
+        ),
+      ];
 
   const { selection } = results;
   const option = selection?.options[selected] ?? selection?.options[0];

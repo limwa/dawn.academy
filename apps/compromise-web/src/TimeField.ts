@@ -1,4 +1,5 @@
-import { Array } from 'effect';
+import { SLOT_MINUTES } from '@dawn.academy/compromise/Availability';
+import { Array, Option } from 'effect';
 import type { Html, HtmlBuilder } from 'foldkit/html';
 
 import type { Messages } from './Messages';
@@ -11,6 +12,19 @@ import type { Messages } from './Messages';
  */
 
 const pad = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * What a time field reports (`HH:MM`), as minutes since midnight to 5 minutes. Nothing when it
+ * holds no time.
+ */
+export const minutesOfInput = (value: string): Option.Option<number> => {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match === null
+    ? Option.none()
+    : Option.some(
+        Math.round((Number(match[1]) * 60 + Number(match[2])) / SLOT_MINUTES) * SLOT_MINUTES,
+      );
+};
 
 const hours = Array.makeBy(24, pad);
 const minutes = Array.makeBy(12, (step) => pad(step * 5));

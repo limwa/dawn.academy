@@ -5,6 +5,7 @@ import {
   managementKeyHeader,
   RosterEntry,
 } from '@dawn.academy/compromise/Api';
+import { formatTime } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem } from '@dawn.academy/compromise/PollInput';
 import { matchStoredRules, SlotRuleInput, withoutTime } from '@dawn.academy/compromise/SlotRules';
 import { Array, Effect, Option, Schema } from 'effect';
@@ -832,11 +833,15 @@ const noteWarnings = (ready: Ready, t: Messages): ReadonlyArray<string> => {
     ready.rules,
   );
   return Array.flatMap(ready.rules, (rule, index) => {
-    if (rule._tag !== 'Note') return [];
+    if (rule._tag !== 'Note') {
+      return [];
+    }
     const saved = matches[index];
     const count =
       saved === undefined ? ready.responseCount : ready.savedRules[saved]!.answeredBefore;
-    if (count === 0) return [];
+    if (count === 0) {
+      return [];
+    }
     return [(saved === undefined ? t.noteUnsavedWarning : t.noteSavedWarning)(index + 1, count)];
   });
 };
@@ -1076,11 +1081,27 @@ const rosterSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Html
     ],
   );
 
-/** A moment as the poll creator reads it: the date and the minute, in UTC. */
-export const formatInstant = (milliseconds: number): string =>
-  `${new Date(milliseconds).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** The time of day of an instant on the UTC clock, to the minute. */
+export const utcClock = (milliseconds: number): string =>
+  formatTime(Math.floor(milliseconds / 60_000));
 
-const openResponseView = (open: OpenResponse, t: Messages, h: HtmlBuilder<Message>): Html =>
+/** A moment as the poll creator reads it: the date as `formatUtcDate` writes it, and the minute, in UTC. */
+const instantView = (
+  milliseconds: number,
+  language: Language,
+  h: HtmlBuilder<Message>,
+): ReadonlyArray<Html | string> => [
+  formatUtcDate(milliseconds, language),
+  ' ',
+  h.span([h.Dir('ltr')], [`${utcClock(milliseconds)} UTC`]),
+];
+
+const openResponseView = (
+  open: OpenResponse,
+  t: Messages,
+  language: Language,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('flex flex-col gap-2 border p-3')],
     [
@@ -1099,7 +1120,7 @@ const openResponseView = (open: OpenResponse, t: Messages, h: HtmlBuilder<Messag
                     [h.Class('flex flex-col gap-2')],
                     [
                       h.p([], [t.timeZoneLabel, ': ', h.span([h.Dir('ltr')], [stored.timeZone])]),
-                      stored.rows.length === 0
+                      Array.isReadonlyArrayEmpty(stored.rows)
                         ? h.p([], [t.countsAsNever])
                         : h.ul(
                             [h.Class('flex flex-col'), h.Dir('ltr')],
@@ -1118,16 +1139,12 @@ const openResponseView = (open: OpenResponse, t: Messages, h: HtmlBuilder<Messag
                         [
                           t.firstSubmitted,
                           ': ',
-                          h.span([h.Dir('ltr')], [formatInstant(stored.firstSubmittedAt)]),
+                          ...instantView(stored.firstSubmittedAt, language, h),
                         ],
                       ),
                       h.p(
                         [],
-                        [
-                          t.lastChanged,
-                          ': ',
-                          h.span([h.Dir('ltr')], [formatInstant(stored.lastChangedAt)]),
-                        ],
+                        [t.lastChanged, ': ', ...instantView(stored.lastChangedAt, language, h)],
                       ),
                       confirmingDelete
                         ? h.div(
@@ -1181,13 +1198,18 @@ const openResponseView = (open: OpenResponse, t: Messages, h: HtmlBuilder<Messag
     ],
   );
 
-const responsesSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Html => {
+const responsesSection = (
+  ready: Ready,
+  t: Messages,
+  language: Language,
+  h: HtmlBuilder<Message>,
+): Html => {
   const responded = Array.filter(ready.roster, (entry) => entry.responded);
   return h.section(
     [h.Class(sectionStyle)],
     [
       h.h2([h.Class('text-xl font-semibold')], [t.responsesHeading]),
-      responded.length === 0
+      Array.isReadonlyArrayEmpty(responded)
         ? h.p([], [t.noResponsesYet])
         : h.ul(
             [h.Class('flex flex-col')],
@@ -1210,7 +1232,7 @@ const responsesSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): H
           ),
       Option.match(ready.response, {
         onNone: () => h.empty,
-        onSome: (open) => openResponseView(open, t, h),
+        onSome: (open) => openResponseView(open, t, language, h),
       }),
     ],
   );
@@ -1296,7 +1318,7 @@ export const view = defineView<
           ready.actionFailed ? h.p([h.Role('alert')], [t.actionFailed]) : h.empty,
           openingSection(ready, t, language, h),
           slotRulesSection(ready, t, h),
-          responsesSection(ready, t, h),
+          responsesSection(ready, t, language, h),
           rosterSection(ready, t, h),
           settingsSection(ready, t, h),
           linksSection(model, origin, t, h),

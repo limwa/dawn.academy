@@ -23,7 +23,7 @@ import {
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
 import { rulesForRows, SlotRuleInput, type SlotRuling } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
-import { Array, Clock, Effect, Option, Schema } from 'effect';
+import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -739,27 +739,29 @@ const failedFetchPoll = (
     Lookup.match<Update.Return<Model, Message>>(lookup, {
       CheckingStoredPin: () => ({ model }),
       AskingPin: () => ({ model }),
-      Opening: ({ pin, remembered }) => {
-        if (reason === 'NoSuchPoll') return { model: setLookup(model, Lookup.NoSuchPoll()) };
-        if (reason === 'Unavailable') return { model: setLookup(model, Lookup.Unavailable()) };
-        // The poll refuses every PIN for a few minutes, or this visitor tried too fast. A remembered
-        // PIN is kept: it may well be the right one, and it will do once the wait is over.
-        if (reason === 'TooManyAttempts') {
-          return {
+      Opening: ({ pin, remembered }) =>
+        Match.value(reason).pipe(
+          Match.withReturnType<Update.Return<Model, Message>>(),
+          Match.when('NoSuchPoll', () => ({ model: setLookup(model, Lookup.NoSuchPoll()) })),
+          Match.when('Unavailable', () => ({ model: setLookup(model, Lookup.Unavailable()) })),
+          // NOTE: A remembered PIN is kept while the poll or the visitor is held back: it may well
+          // be the right one, and it will do once the wait is over.
+          Match.when('TooManyAttempts', () => ({
             model: setLookup(
               model,
               Lookup.AskingPin({ pin: remembered ? '' : pin, notice: 'TooMany' }),
             ),
-          };
-        }
-        // The PIN that used to work does not any more: it was changed. Back to the prompt.
-        return remembered
-          ? {
-              model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
-              commands: [ForgetPin({ code })],
-            }
-          : { model: setLookup(model, Lookup.AskingPin({ pin, notice: 'Wrong' })) };
-      },
+          })),
+          Match.when('WrongPin', () =>
+            remembered
+              ? {
+                  model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
+                  commands: [ForgetPin({ code })],
+                }
+              : { model: setLookup(model, Lookup.AskingPin({ pin, notice: 'Wrong' })) },
+          ),
+          Match.exhaustive,
+        ),
       Found: () => ({ model }),
       NoSuchPoll: () => ({ model }),
       Unavailable: () => ({ model }),
@@ -861,7 +863,9 @@ const freshLookup = (
 const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
   Page.match<Update.Return<Model, Message>>(model.page, {
     Home: (home) => {
-      if (home.creation._tag === 'Creating') return { model };
+      if (home.creation._tag === 'Creating') {
+        return { model };
+      }
       const result = validatePollInput(home);
       return result._tag === 'Invalid'
         ? { model: setCreation(model, Creation.Rejected({ problems: result.problems })) }
@@ -936,7 +940,9 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => {
-            if (found.closed) return { model };
+            if (found.closed) {
+              return { model };
+            }
             const entry = Array.findFirst(found.roster, (candidate) => candidate.id === id);
             return Option.match(entry, {
               onNone: () => ({ model }),
@@ -1066,7 +1072,9 @@ export const update = (model: Model, message: Message) =>
           LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
           Responding: ({ entry, form }) => {
-            if (form.submission._tag === 'Submitting') return { model };
+            if (form.submission._tag === 'Submitting') {
+              return { model };
+            }
             if (!form.confirmed) {
               return {
                 model: onResponding(model, (current) => ({
@@ -1156,27 +1164,25 @@ export const update = (model: Model, message: Message) =>
       ),
     }),
     FailedFetchPlayerResults: ({ reason }) =>
-      onLookup(model, (code, _lookup) => {
-        switch (reason) {
-          case 'StillOpen':
-            // The poll was reopened since the page loaded: back to the roster picker.
-            return {
-              model: onFound(model, (found) =>
-                modifyFields(found, { closed: () => false, results: () => ResultsState.Loading() }),
-              ),
-            };
-          case 'WrongPin':
-            // The PIN was changed meanwhile.
-            return {
-              model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
-              commands: [ForgetPin({ code })],
-            };
-          case 'NoSuchPoll':
-            return { model: setLookup(model, Lookup.NoSuchPoll()) };
-          case 'Unavailable':
-            return { model: onResults(model, () => ResultsState.Unavailable()) };
-        }
-      }),
+      onLookup(model, (code, _lookup) =>
+        Match.value(reason).pipe(
+          Match.withReturnType<Update.Return<Model, Message>>(),
+          Match.when('StillOpen', () => ({
+            model: onFound(model, (found) =>
+              modifyFields(found, { closed: () => false, results: () => ResultsState.Loading() }),
+            ),
+          })),
+          Match.when('WrongPin', () => ({
+            model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
+            commands: [ForgetPin({ code })],
+          })),
+          Match.when('NoSuchPoll', () => ({ model: setLookup(model, Lookup.NoSuchPoll()) })),
+          Match.when('Unavailable', () => ({
+            model: onResults(model, () => ResultsState.Unavailable()),
+          })),
+          Match.exhaustive,
+        ),
+      ),
     ClickedResultsOption: ({ index }) => ({
       model: onLoadedResults(model, (loaded) =>
         index >= 0 && index < (loaded.results.selection?.options.length ?? 0)

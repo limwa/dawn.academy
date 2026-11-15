@@ -8,7 +8,7 @@ import {
   DeleteManagedPoll,
   DeleteManagedResponse,
   FetchManagedPoll,
-  formatInstant,
+  utcClock,
   init,
   LoadManagedResponse,
   Message,
@@ -340,8 +340,8 @@ describe('reading a response', () => {
     );
   });
 
-  test('times show as the date and the minute in UTC', () => {
-    expect(formatInstant(response.firstSubmittedAt)).toBe('2026-11-15 04:38 UTC');
+  test('times show to the minute on the UTC clock', () => {
+    expect(utcClock(response.firstSubmittedAt)).toBe('04:38');
   });
 });
 

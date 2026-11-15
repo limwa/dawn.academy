@@ -212,8 +212,10 @@ describe('reading a response', () => {
       expect(text('18:00 – 20:30 · Always')).toExist(),
       expect(text('21:00 – 22:00 · Usually')).toExist(),
       expect(text('Europe/Lisbon')).toExist(),
-      expect(text('2026-11-15 04:38 UTC')).toExist(),
-      expect(text('2026-11-16 09:05 UTC')).toExist(),
+      expect(text(/November 15, 2026/)).toExist(),
+      expect(text('04:38 UTC')).toExist(),
+      expect(text(/November 16, 2026/)).toExist(),
+      expect(text('09:05 UTC')).toExist(),
       click(role('button', { name: 'Delete this response' })),
       expect(text(/Delete this response for good/)).toExist(),
     );
