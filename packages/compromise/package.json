@@ -12,6 +12,12 @@
       "import": "./dist/Availability.js",
       "default": "./dist/Availability.js"
     },
+    "./TimeZone": {
+      "@dawn.academy/source": "./src/TimeZone.ts",
+      "types": "./dist/TimeZone.d.ts",
+      "import": "./dist/TimeZone.js",
+      "default": "./dist/TimeZone.js"
+    },
     "./Placeholder": {
       "@dawn.academy/source": "./src/Placeholder.ts",
       "types": "./dist/Placeholder.d.ts",
