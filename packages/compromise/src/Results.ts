@@ -204,6 +204,10 @@ export const computeResults = ({ roster, responses, disabled, now }: ResultsInpu
     selection:
       best === undefined
         ? null
-        : { slots: slotCounts(responders), disabled: [...disabled].sort((a, b) => a - b), options },
+        : {
+            slots: slotCounts(responders),
+            disabled: [...disabled].toSorted((a, b) => a - b),
+            options,
+          },
   };
 };

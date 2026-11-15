@@ -141,13 +141,20 @@ const submitResponse = HttpApiEndpoint.put('submitResponse', '/polls/:code/respo
   success: Schema.Struct({ saved: Schema.Literal(true) }),
   error: [PollNotFound, NoSuchName, InvalidTimeZone],
 });
+/** The results screen of the poll creator: the alliance's name and `Results`, every name included. */
+export const ManagementResults = Schema.Struct({
+  allianceName: Schema.String,
+  ...Results.fields,
+});
+export type ManagementResults = typeof ManagementResults.Type;
+
 /**
  * The poll's results for the poll creator, computed on the server for today's date on every
  * request and never stored: the whole screen, with every name, as `Results` describes it.
  */
 const getResults = HttpApiEndpoint.get('getResults', '/polls/:code/manage/results', {
   params: Schema.Struct({ code: Schema.String }),
-  success: Schema.Struct({ allianceName: Schema.String, ...Results.fields }),
+  success: ManagementResults,
   error: PollNotFound,
 });
 

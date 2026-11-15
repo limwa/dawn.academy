@@ -1,4 +1,11 @@
-import { CompromiseApi, pinHeader, ResponseBody, RosterEntry } from '@dawn.academy/compromise/Api';
+import {
+  CompromiseApi,
+  ManagementResults,
+  managementKeyHeader,
+  pinHeader,
+  ResponseBody,
+  RosterEntry,
+} from '@dawn.academy/compromise/Api';
 import {
   addRow,
   describeCoverage,
@@ -13,7 +20,7 @@ import {
   updateRow,
 } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
-import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
+import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpClient from 'effect/http/HttpClient';
@@ -39,6 +46,7 @@ import {
   timeZoneChoices,
   zoneLabel,
 } from './Form';
+import { ResultsState, resultsView } from './ManageResults';
 import { forgetPin, readPin, savePin } from './PinStore';
 import { AppRoute, homeRouter, manageRouter, pollRouter, urlToAppRoute } from './route';
 
@@ -100,7 +108,8 @@ const Page = defineTaggedUnion({
     creation: Creation,
   },
   Poll: { code: Schema.String, lookup: Lookup },
-  Manage: { code: Schema.String, key: Schema.String },
+  /** The management key travels with every management request, as the PIN does for players. */
+  Manage: { code: Schema.String, key: Schema.String, results: ResultsState },
   NotFound: { path: Schema.String },
 });
 type Page = typeof Page.Type;
@@ -161,6 +170,15 @@ export const Message = defineMessageUnion({
   ChangedUrl: { url: FoldkitUrl.Url },
   CompletedPushUrl: {},
   CompletedLoadUrl: {},
+  SucceededFetchResults: {
+    results: ManagementResults,
+    deviceTimeZone: Schema.String,
+    deviceOffset: Schema.Number,
+  },
+  FailedFetchResults: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
+  ClickedResultsOption: { index: Schema.Number },
+  ClickedBackToBestResults: {},
+  ClickedToggleResultsLocal: {},
 });
 export type Message = typeof Message.Type;
 
@@ -214,6 +232,44 @@ const playerClient = (pin: string) =>
   HttpApiClient.make(CompromiseApi, {
     transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(pinHeader, pin)),
   });
+
+/**
+ * Every management request carries the management key, in `managementKeyHeader`: the server keeps no
+ * sessions. A later management endpoint's Command builds its client the same way, through
+ * `managementClient`.
+ */
+const managementClient = (key: string) =>
+  HttpApiClient.make(CompromiseApi, {
+    transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(managementKeyHeader, key)),
+  });
+
+export const FetchResults = Command.define('FetchResults', {
+  args: { code: Schema.String, key: Schema.String },
+  messages: [Message.SucceededFetchResults, Message.FailedFetchResults],
+  execute: ({ code, key }) =>
+    Effect.gen(function* () {
+      const client = yield* managementClient(key);
+      const results = yield* client.management.getResults({ params: { code } });
+      // The viewer's own zone, for the toggle: read here, as the results are for one day.
+      const zone = deviceTimeZone();
+      return Message.SucceededFetchResults({
+        results,
+        deviceTimeZone: zone,
+        deviceOffset: utcOffsetMinutes(zone, new Date(`${results.date}T12:00:00Z`)),
+      });
+    }).pipe(
+      Effect.catchTag('WrongPin', () =>
+        Effect.succeed(Message.FailedFetchResults({ reason: 'WrongKey' })),
+      ),
+      Effect.catchTag('PollNotFound', () =>
+        Effect.succeed(Message.FailedFetchResults({ reason: 'NoSuchPoll' })),
+      ),
+      Effect.catchCause(() =>
+        Effect.succeed(Message.FailedFetchResults({ reason: 'Unavailable' })),
+      ),
+      Effect.provide(Http.layer),
+    ),
+});
 
 export const FetchPoll = Command.define('FetchPoll', {
   args: { code: Schema.String, pin: Schema.String },
@@ -321,7 +377,12 @@ const pageForUrl = (
       commands: [ReadStoredPin({ code })],
     }),
     Manage: ({ code, key }) => ({
-      model: { language, origin, page: Page.Manage({ code, key }) },
+      model: {
+        language,
+        origin,
+        page: Page.Manage({ code, key, results: ResultsState.Loading() }),
+      },
+      commands: [FetchResults({ code, key })],
     }),
     NotFound: ({ path }) => ({ model: { language, origin, page: Page.NotFound({ path }) } }),
   });
@@ -338,6 +399,29 @@ const onHome = (model: Model, f: (home: Page & { _tag: 'Home' }) => Page): Model
     Manage: () => model,
     NotFound: () => model,
   });
+
+/** Changes the results state of the management page; any other page stays as it is. */
+const onResults = (model: Model, f: (results: ResultsState) => ResultsState): Model =>
+  Page.match(model.page, {
+    Home: () => model,
+    Poll: () => model,
+    Manage: (manage) => modifyFields(model, { page: () => modifyFields(manage, { results: f }) }),
+    NotFound: () => model,
+  });
+
+const onLoadedResults = (
+  model: Model,
+  f: (loaded: ResultsState & { _tag: 'Loaded' }) => ResultsState,
+): Model =>
+  onResults(model, (results) =>
+    ResultsState.match(results, {
+      Loading: () => results,
+      Loaded: f,
+      Refused: () => results,
+      NoSuchPoll: () => results,
+      Unavailable: () => results,
+    }),
+  );
 
 const onFound = (model: Model, f: (found: Lookup & { _tag: 'Found' }) => Lookup): Model =>
   Page.match(model.page, {
@@ -775,6 +859,41 @@ export const update = (model: Model, message: Message) =>
       ),
     FailedSubmitResponse: () => ({
       model: onResponding(model, (form) => ({ ...form, submission: Submission.Failed() })),
+    }),
+    SucceededFetchResults: ({ results, deviceTimeZone: zone, deviceOffset }) => ({
+      model: onResults(model, () =>
+        ResultsState.Loaded({
+          results,
+          selected: 0,
+          showLocal: false,
+          deviceTimeZone: zone,
+          deviceOffset,
+        }),
+      ),
+    }),
+    FailedFetchResults: ({ reason }) => ({
+      model: onResults(model, () =>
+        reason === 'WrongKey'
+          ? ResultsState.Refused()
+          : reason === 'NoSuchPoll'
+            ? ResultsState.NoSuchPoll()
+            : ResultsState.Unavailable(),
+      ),
+    }),
+    ClickedResultsOption: ({ index }) => ({
+      model: onLoadedResults(model, (loaded) =>
+        index >= 0 && index < (loaded.results.selection?.options.length ?? 0)
+          ? modifyFields(loaded, { selected: () => index })
+          : loaded,
+      ),
+    }),
+    ClickedBackToBestResults: () => ({
+      model: onLoadedResults(model, (loaded) => modifyFields(loaded, { selected: () => 0 })),
+    }),
+    ClickedToggleResultsLocal: () => ({
+      model: onLoadedResults(model, (loaded) =>
+        modifyFields(loaded, { showLocal: (shown) => !shown }),
+      ),
     }),
     ClickedLink: ({ request }) =>
       Navigation.UrlRequest.match(request, {
@@ -1367,10 +1486,17 @@ const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
   Page.match(model.page, {
     Home: (home) => homeView(home, model.origin, t, h),
     Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, t, h)]),
-    Manage: () =>
+    Manage: ({ results }) =>
       h.main(
         [h.Class(mainStyle)],
-        [h.h1([h.Class('text-2xl font-bold')], [t.manageHeading]), h.p([], [t.manageUnavailable])],
+        [
+          h.h1([h.Class('text-2xl font-bold')], [t.manageHeading]),
+          resultsView(results, model.language, t, h, {
+            selectOption: (index) => Message.ClickedResultsOption({ index }),
+            backToBest: Message.ClickedBackToBestResults(),
+            toggleLocal: Message.ClickedToggleResultsLocal(),
+          }),
+        ],
       ),
     NotFound: () =>
       h.main(
