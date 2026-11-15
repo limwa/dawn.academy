@@ -11,6 +11,18 @@
       "types": "./dist/Placeholder.d.ts",
       "import": "./dist/Placeholder.js",
       "default": "./dist/Placeholder.js"
+    },
+    "./PollCode": {
+      "@dawn.academy/source": "./src/PollCode.ts",
+      "types": "./dist/PollCode.d.ts",
+      "import": "./dist/PollCode.js",
+      "default": "./dist/PollCode.js"
+    },
+    "./Api": {
+      "@dawn.academy/source": "./src/Api.ts",
+      "types": "./dist/Api.d.ts",
+      "import": "./dist/Api.js",
+      "default": "./dist/Api.js"
     }
   },
   "dependencies": {
