@@ -24,6 +24,15 @@ export default class Server extends Cloudflare.Worker<Server>()(
         getResponse: (code, entryId) => polls.getByName(code).getResponse(entryId),
         putResponse: (code, entryId, response, now) =>
           polls.getByName(code).putResponse(entryId, response, now),
+        getManaged: (code) => polls.getByName(code).getManaged(),
+        updateSettings: (code, settings) => polls.getByName(code).updateSettings(settings),
+        setClosed: (code, closed) => polls.getByName(code).setClosed(closed),
+        addName: (code, name) => polls.getByName(code).addName(name),
+        renameName: (code, entryId, name) => polls.getByName(code).renameName(entryId, name),
+        removeName: (code, entryId) => polls.getByName(code).removeName(entryId),
+        getManagedResponse: (code, entryId) => polls.getByName(code).getManagedResponse(entryId),
+        deleteResponse: (code, entryId) => polls.getByName(code).deleteResponse(entryId),
+        remove: (code) => polls.getByName(code).remove(),
       }).pipe(Layer.provide(Http.Platform)),
     );
 

@@ -28,7 +28,7 @@ describe('migrations', () => {
     for (const name of later) apply(database, name);
 
     expect(database.prepare('SELECT * FROM poll').all()).toEqual([
-      { id: 1, alliance_name: 'Dawn', pin: '', management_key_hash: '' },
+      { id: 1, alliance_name: 'Dawn', pin: '', management_key_hash: '', closed: 0 },
     ]);
     expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 0 });
   });
@@ -81,5 +81,42 @@ describe('responses', () => {
 
     database.exec("DELETE FROM roster_entry WHERE id = 'a'");
     expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 0 });
+  });
+});
+
+describe('closing', () => {
+  const withoutClosed = migrations.filter((name) => !name.endsWith('_add_closed'));
+
+  test('a poll, its roster and its responses stored before closing existed survive, open', () => {
+    const database = new DatabaseSync(':memory:');
+    database.exec('PRAGMA foreign_keys = ON');
+    for (const name of withoutClosed) apply(database, name);
+    database.exec("INSERT INTO poll (id, alliance_name, pin) VALUES (1, 'Dawn', '1234')");
+    database.exec("INSERT INTO roster_entry (id, name, position) VALUES ('a', 'Ana', 0)");
+    database.exec(
+      `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
+       VALUES ('a', '[]', 'UTC', 1, 2)`,
+    );
+    for (const name of migrations.filter((name) => !withoutClosed.includes(name))) {
+      apply(database, name);
+    }
+
+    expect(database.prepare('SELECT closed FROM poll').all()).toEqual([{ closed: 0 }]);
+    // Adding a column must not rebuild a table: that would drop the responses with the roster.
+    expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 1 });
+    expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 1 });
+  });
+
+  test('closing is a column added to the poll, never a table rebuilt', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDirectory,
+        migrations.find((name) => name.endsWith('_add_closed'))!,
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toMatch(/^ALTER TABLE `poll` ADD `closed`/);
+    expect(sql).not.toMatch(/DROP TABLE|RENAME TO/i);
   });
 });

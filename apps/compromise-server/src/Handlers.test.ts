@@ -2,7 +2,9 @@ import {
   CompromiseApi,
   InvalidPollInput,
   InvalidTimeZone,
+  ManagementGate,
   PlayerGate,
+  PollClosed,
   NoSuchName,
   PollNotFound,
 } from '@dawn.academy/compromise/Api';
@@ -14,15 +16,21 @@ import * as HttpServer from 'effect/http/HttpServer';
 import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
-import { makePlayerHandlers, makePollHandlers, type PollStore } from './Handlers.ts';
+import {
+  makeManagementHandlers,
+  makePlayerHandlers,
+  makePollHandlers,
+  type PollStore,
+} from './Handlers.ts';
 import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
 
 const makeStore = makeInMemoryPollStore;
 
 /** These tests drive the handlers alone: the gate is tested through the whole API in `Gate.test.ts`. */
 const openGate = Layer.succeed(PlayerGate, (httpEffect) => httpEffect);
+const openManagementGate = Layer.succeed(ManagementGate, (httpEffect) => httpEffect);
 
-const makeClient = HttpApiTest.groups(CompromiseApi, ['polls', 'player']);
+const makeClient = HttpApiTest.groups(CompromiseApi, ['polls', 'player', 'management']);
 
 const run = <A, E>(
   store: PollStore,
@@ -35,7 +43,9 @@ const run = <A, E>(
         Layer.mergeAll(
           makePollHandlers(store),
           makePlayerHandlers(store).pipe(Layer.provide(openGate)),
+          makeManagementHandlers(store).pipe(Layer.provide(openManagementGate)),
           openGate,
+          openManagementGate,
           HttpServer.layerServices,
         ),
       ),
@@ -258,5 +268,445 @@ describe('responding', () => {
     );
     expect(reading).toBeInstanceOf(PollNotFound);
     expect(submitting).toBeInstanceOf(PollNotFound);
+  });
+});
+
+describe('reading the poll to manage it', () => {
+  test('shows the PIN, whether the poll is closed, the roster and the response count', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-1' },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed).toEqual({
+      allianceName: 'Dawn',
+      pin: '1234',
+      closed: false,
+      roster: [
+        { id: 'id-0', name: 'Ana', responded: false },
+        { id: 'id-1', name: 'Ben', responded: true },
+      ],
+      responseCount: 1,
+    });
+  });
+
+  test('a code nobody created fails with PollNotFound', async () => {
+    const error = await run(makeStore().store, (client) =>
+      client.management.getManagedPoll({ params: { code: 'zzzzzz' } }).pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollNotFound);
+  });
+});
+
+describe('changing the settings', () => {
+  test('renames the alliance and changes the PIN, which the player view and the management view then show', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const result = await run(store, (client) =>
+      Effect.gen(function* () {
+        const saved = yield* client.management.updateSettings({
+          params: { code },
+          payload: { allianceName: '  Dusk  ', pin: '987654' },
+        });
+        return {
+          saved,
+          managed: yield* client.management.getManagedPoll({ params: { code } }),
+          player: yield* client.player.getPoll({ params: { code } }),
+        };
+      }),
+    );
+    expect(result.saved).toEqual({ allianceName: 'Dusk', pin: '987654' });
+    expect(result.managed).toMatchObject({ allianceName: 'Dusk', pin: '987654' });
+    expect(result.player.allianceName).toBe('Dusk');
+  });
+
+  test('applies the creation rules to the name and the PIN, and keeps what was there', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const error = await run(store, (client) =>
+      client.management
+        .updateSettings({ params: { code }, payload: { allianceName: '', pin: '12' } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(InvalidPollInput);
+    expect(error).toMatchObject({
+      problems: [{ _tag: 'InvalidAllianceName' }, { _tag: 'InvalidPin', min: 4, max: 8 }],
+    });
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed).toMatchObject({ allianceName: 'Dawn', pin: '1234' });
+  });
+
+  test('a code nobody created fails with PollNotFound', async () => {
+    const error = await run(makeStore().store, (client) =>
+      client.management
+        .updateSettings({
+          params: { code: 'zzzzzz' },
+          payload: { allianceName: 'Dusk', pin: '4321' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollNotFound);
+  });
+});
+
+describe('maintaining the roster', () => {
+  const rosterOf = (store: PollStore, code: string) =>
+    run(store, (client) => client.management.getManagedPoll({ params: { code } })).then(
+      (managed) => managed.roster,
+    );
+
+  test('adds a name at the end, trimmed, with an identifier of its own and no response', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const { entry } = await run(store, (client) =>
+      client.management.addName({ params: { code }, payload: { name: '  Cleo ' } }),
+    );
+    expect(entry).toMatchObject({ name: 'Cleo', responded: false });
+    expect(await rosterOf(store, code)).toEqual([
+      { id: 'id-0', name: 'Ana', responded: false },
+      { id: 'id-1', name: 'Ben', responded: false },
+      entry,
+    ]);
+  });
+
+  test('the new name can respond', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const { entry } = await run(store, (client) =>
+      client.management.addName({ params: { code }, payload: { name: 'Cleo' } }),
+    );
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: entry.id },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+    expect((await rosterOf(store, code)).map((e) => e.responded)).toEqual([false, false, true]);
+  });
+
+  test('refuses a duplicate, a blank name and a name over 40 characters, adding nothing', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const add = (name: string) =>
+      run(store, (client) =>
+        client.management.addName({ params: { code }, payload: { name } }).pipe(Effect.flip),
+      );
+    expect(await add('Ana')).toMatchObject({
+      problems: [{ _tag: 'DuplicateNames', names: ['Ana'] }],
+    });
+    expect(await add('  ')).toMatchObject({ problems: [{ _tag: 'EmptyName' }] });
+    expect(await add('x'.repeat(41))).toMatchObject({
+      problems: [{ _tag: 'NameTooLong', max: 40 }],
+    });
+    expect(await rosterOf(store, code)).toHaveLength(2);
+  });
+
+  test('refuses a 101st name', async () => {
+    const { store } = makeStore();
+    const roster = Array.from({ length: 100 }, (_, index) => `P${index}`).join('\n');
+    const { code } = await run(store, (client) =>
+      client.polls.createPoll({ payload: { ...payload, roster } }),
+    );
+    const error = await run(store, (client) =>
+      client.management
+        .addName({ params: { code }, payload: { name: 'One more' } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toMatchObject({ problems: [{ _tag: 'TooManyNames', count: 101, max: 100 }] });
+  });
+
+  test('renaming keeps the name’s identifier and its response', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+    const { entry } = await run(store, (client) =>
+      client.management.renameName({
+        params: { code, entryId: 'id-0' },
+        payload: { name: 'Anabel' },
+      }),
+    );
+    expect(entry).toEqual({ id: 'id-0', name: 'Anabel', responded: true });
+    expect(created.get(code)?.responses.get('id-0')?.rows).toEqual(normalise(evening));
+    expect((await rosterOf(store, code)).map((e) => e.name)).toEqual(['Anabel', 'Ben']);
+  });
+
+  test('renaming to another name’s spelling is refused, and to its own spelling is fine', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const rename = (entryId: string, name: string) =>
+      run(store, (client) =>
+        client.management.renameName({ params: { code, entryId }, payload: { name } }),
+      );
+    await expect(rename('id-0', 'Ben')).rejects.toBeDefined();
+    const error = await run(store, (client) =>
+      client.management
+        .renameName({ params: { code, entryId: 'id-0' }, payload: { name: 'Ben' } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toMatchObject({ problems: [{ _tag: 'DuplicateNames', names: ['Ben'] }] });
+    expect((await rename('id-0', 'Ana')).entry.name).toBe('Ana');
+  });
+
+  test('removing a name deletes its response with it, and no other', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    for (const entryId of ['id-0', 'id-1']) {
+      await run(store, (client) =>
+        client.player.submitResponse({
+          params: { code, entryId },
+          payload: { rows: evening, timeZone: 'UTC' },
+        }),
+      );
+    }
+    await run(store, (client) =>
+      client.management.removeName({ params: { code, entryId: 'id-0' } }),
+    );
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed.roster).toEqual([{ id: 'id-1', name: 'Ben', responded: true }]);
+    expect(managed.responseCount).toBe(1);
+    expect([...(created.get(code)?.responses.keys() ?? [])]).toEqual(['id-1']);
+  });
+
+  test('a name nobody put on the roster fails with NoSuchName, for renaming and removing', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const renaming = await run(store, (client) =>
+      client.management
+        .renameName({ params: { code, entryId: 'nobody' }, payload: { name: 'X' } })
+        .pipe(Effect.flip),
+    );
+    const removing = await run(store, (client) =>
+      client.management.removeName({ params: { code, entryId: 'nobody' } }).pipe(Effect.flip),
+    );
+    expect(renaming).toBeInstanceOf(NoSuchName);
+    expect(removing).toBeInstanceOf(NoSuchName);
+  });
+});
+
+describe('reading and deleting a single response', () => {
+  const stored = [
+    { from: '18:00', to: '20:30', level: 'always' },
+    { from: '21:00', to: '22:00', level: 'usually' },
+  ] as const;
+
+  test('returns the rows, the time zone and both times; a player never gets the times', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows: stored, timeZone: 'Europe/Lisbon' },
+      }),
+    );
+    const held = created.get(code)?.responses.get('id-0');
+    const { managed, player } = await run(store, (client) =>
+      Effect.gen(function* () {
+        return {
+          managed: yield* client.management.getManagedResponse({
+            params: { code, entryId: 'id-0' },
+          }),
+          player: yield* client.player.getResponse({ params: { code, entryId: 'id-0' } }),
+        };
+      }),
+    );
+    expect(managed).toEqual({
+      response: {
+        rows: stored,
+        timeZone: 'Europe/Lisbon',
+        firstSubmittedAt: held?.firstSubmittedAt,
+        lastChangedAt: held?.lastChangedAt,
+      },
+    });
+    expect(JSON.stringify(player)).not.toContain('SubmittedAt');
+    expect(JSON.stringify(player)).not.toContain('lastChangedAt');
+  });
+
+  test('a name that has not responded has no response', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    expect(
+      await run(store, (client) =>
+        client.management.getManagedResponse({ params: { code, entryId: 'id-0' } }),
+      ),
+    ).toEqual({ response: null });
+  });
+
+  test('deleting removes the response, leaves the name, and the roster shows it as not responded', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows: stored, timeZone: 'UTC' },
+      }),
+    );
+    await run(store, (client) =>
+      client.management.deleteResponse({ params: { code, entryId: 'id-0' } }),
+    );
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed.roster[0]).toEqual({ id: 'id-0', name: 'Ana', responded: false });
+    expect(managed.responseCount).toBe(0);
+  });
+
+  test('a name nobody put on the roster fails with NoSuchName', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const error = await run(store, (client) =>
+      client.management
+        .getManagedResponse({ params: { code, entryId: 'nobody' } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(NoSuchName);
+  });
+});
+
+describe('closing and reopening', () => {
+  const submit = (store: PollStore, code: string) =>
+    run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+
+  test('a closed poll refuses a new response with PollClosed and stores nothing', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.management.setClosed({ params: { code }, payload: { closed: true } }),
+    );
+    const error = await run(store, (client) =>
+      client.player
+        .submitResponse({
+          params: { code, entryId: 'id-0' },
+          payload: { rows: evening, timeZone: 'UTC' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollClosed);
+    expect(error).toMatchObject({ code });
+    expect(created.get(code)?.responses.size).toBe(0);
+  });
+
+  test('a closed poll refuses a correction and keeps the response as it was', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    await submit(store, code);
+    await run(store, (client) =>
+      client.management.setClosed({ params: { code }, payload: { closed: true } }),
+    );
+    const error = await run(store, (client) =>
+      client.player
+        .submitResponse({
+          params: { code, entryId: 'id-0' },
+          payload: { rows: [], timeZone: 'Asia/Tokyo' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollClosed);
+    expect(created.get(code)?.responses.get('id-0')).toMatchObject({ timeZone: 'UTC' });
+  });
+
+  test('both views say the poll is closed, and reopening takes responses again', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const closed = await run(store, (client) =>
+      Effect.gen(function* () {
+        yield* client.management.setClosed({ params: { code }, payload: { closed: true } });
+        return {
+          player: yield* client.player.getPoll({ params: { code } }),
+          managed: yield* client.management.getManagedPoll({ params: { code } }),
+        };
+      }),
+    );
+    expect(closed.player.closed).toBe(true);
+    expect(closed.managed.closed).toBe(true);
+
+    const reopened = await run(store, (client) =>
+      client.management.setClosed({ params: { code }, payload: { closed: false } }),
+    );
+    expect(reopened).toEqual({ closed: false });
+    await expect(submit(store, code)).resolves.toEqual({ saved: true });
+  });
+
+  test('the poll creator keeps every ability while the poll is closed', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await submit(store, code);
+    const result = await run(store, (client) =>
+      Effect.gen(function* () {
+        yield* client.management.setClosed({ params: { code }, payload: { closed: true } });
+        yield* client.management.updateSettings({
+          params: { code },
+          payload: { allianceName: 'Dusk', pin: '4321' },
+        });
+        yield* client.management.addName({ params: { code }, payload: { name: 'Cleo' } });
+        yield* client.management.renameName({
+          params: { code, entryId: 'id-1' },
+          payload: { name: 'Benedict' },
+        });
+        yield* client.management.deleteResponse({ params: { code, entryId: 'id-0' } });
+        yield* client.management.removeName({ params: { code, entryId: 'id-0' } });
+        return yield* client.management.getManagedPoll({ params: { code } });
+      }),
+    );
+    expect(result).toMatchObject({
+      allianceName: 'Dusk',
+      pin: '4321',
+      closed: true,
+      roster: [
+        { id: 'id-1', name: 'Benedict' },
+        { id: 'id-2', name: 'Cleo' },
+      ],
+    });
+  });
+});
+
+describe('deleting the poll', () => {
+  test('removes everything, so that both links then report no such poll', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    await run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+    const result = await run(store, (client) => client.management.deletePoll({ params: { code } }));
+    expect(result).toEqual({ deleted: true });
+    expect(created.has(code)).toBe(false);
+
+    const [player, managed] = await Promise.all([
+      run(store, (client) => client.player.getPoll({ params: { code } }).pipe(Effect.flip)),
+      run(store, (client) =>
+        client.management.getManagedPoll({ params: { code } }).pipe(Effect.flip),
+      ),
+    ]);
+    expect(player).toBeInstanceOf(PollNotFound);
+    expect(managed).toBeInstanceOf(PollNotFound);
+  });
+
+  test('deleting a poll that is already gone fails with PollNotFound', async () => {
+    const error = await run(makeStore().store, (client) =>
+      client.management.deletePoll({ params: { code: 'zzzzzz' } }).pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollNotFound);
   });
 });

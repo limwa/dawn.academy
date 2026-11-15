@@ -15,6 +15,8 @@ export const poll = sqliteTable('poll', {
   pin: text('pin').notNull().default(''),
   /** The hex SHA-256 of the management secret. An empty hash matches no secret. */
   managementKeyHash: text('management_key_hash').notNull().default(''),
+  /** Whether the poll refuses new responses and corrections. The poll creator closes and reopens it. */
+  closed: integer('closed', { mode: 'boolean' }).notNull().default(false),
 });
 
 /** One row per roster name. The id is generated once and never reused. */

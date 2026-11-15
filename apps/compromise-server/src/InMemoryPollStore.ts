@@ -1,26 +1,62 @@
+import { validateRosterName } from '@dawn.academy/compromise/PollInput';
 import * as Effect from 'effect/Effect';
 
-import { decideAccess, type NewPoll, type PollStore, type StoredResponse } from './Handlers.ts';
+import {
+  decideAccess,
+  type NewPoll,
+  type PollStore,
+  type RosterChange,
+  type StoredResponse,
+} from './Handlers.ts';
 
-/** A poll as the in-memory store holds it, with the times its responses were stored at. */
+/** A response as the in-memory store holds it, with the times it was stored at. */
+export type HeldResponse = StoredResponse & { firstSubmittedAt: number; lastChangedAt: number };
+
+/** A poll as the in-memory store holds it. */
 export interface Held {
-  readonly poll: NewPoll;
-  readonly responses: Map<
-    string,
-    StoredResponse & { firstSubmittedAt: number; lastChangedAt: number }
-  >;
+  /** The poll as it was created, with the alliance name and PIN as the poll creator last set them. */
+  poll: NewPoll;
+  /** The roster as it is now, in order. Identifiers are never reused. */
+  roster: Array<{ id: string; name: string }>;
+  readonly responses: Map<string, HeldResponse>;
+  /** How many identifiers were handed out, so that none repeats. */
+  issued: number;
+  closed: boolean;
 }
 
 /** An in-memory store standing in for the poll objects, for tests. */
 export const makeInMemoryPollStore = () => {
   const created = new Map<string, Held>();
-  const calls = { get: 0 };
-  const idOf = (index: number) => `id-${index}`;
+  /**
+   * How many times the poll was reached past the gate: every store method but `create` and the
+   * gate's own `checkAccess`. `get` counts the reads that are not management ones.
+   */
+  const calls = { get: 0, total: 0 };
+  const touching =
+    <A extends ReadonlyArray<unknown>, R>(f: (...args: A) => R) =>
+    (...args: A): R => {
+      calls.total += 1;
+      return f(...args);
+    };
+
+  const entryOf = (held: Held, entryId: string) =>
+    held.roster.find((candidate) => candidate.id === entryId);
+  const publicEntry = (held: Held, entry: { id: string; name: string }) => ({
+    ...entry,
+    responded: held.responses.has(entry.id),
+  });
+
   const store: PollStore = {
     create: (code, poll) =>
       Effect.sync(() => {
         if (created.has(code)) return false;
-        created.set(code, { poll, responses: new Map() });
+        created.set(code, {
+          poll,
+          roster: poll.names.map((name, index) => ({ id: `id-${index}`, name })),
+          issued: poll.names.length,
+          responses: new Map(),
+          closed: false,
+        });
         return true;
       }),
     checkAccess: (code, presented) =>
@@ -28,7 +64,7 @@ export const makeInMemoryPollStore = () => {
         const held = created.get(code);
         return held === undefined ? 'missing' : decideAccess(held.poll, presented);
       }),
-    get: (code) =>
+    get: touching((code) =>
       Effect.sync(() => {
         calls.get += 1;
         const held = created.get(code);
@@ -36,28 +72,30 @@ export const makeInMemoryPollStore = () => {
           ? null
           : {
               allianceName: held.poll.allianceName,
-              roster: held.poll.names.map((name, index) => ({
-                id: idOf(index),
-                name,
-                responded: held.responses.has(idOf(index)),
-              })),
+              roster: held.roster.map((entry) => publicEntry(held, entry)),
               responseCount: held.responses.size,
+              closed: held.closed,
             };
       }),
-    getResponse: (code, entryId) =>
+    ),
+    getResponse: touching((code, entryId) =>
       Effect.sync(() => {
         const held = created.get(code);
         if (held === undefined) return { _tag: 'NoSuchPoll' } as const;
-        if (!held.poll.names.some((_, index) => idOf(index) === entryId)) {
-          return { _tag: 'NoSuchName' } as const;
-        }
-        return { _tag: 'Found', response: held.responses.get(entryId) ?? null } as const;
+        if (entryOf(held, entryId) === undefined) return { _tag: 'NoSuchName' } as const;
+        const stored = held.responses.get(entryId);
+        return {
+          _tag: 'Found',
+          response: stored === undefined ? null : { rows: stored.rows, timeZone: stored.timeZone },
+        } as const;
       }),
-    putResponse: (code, entryId, response, now) =>
+    ),
+    putResponse: touching((code, entryId, response, now) =>
       Effect.sync(() => {
         const held = created.get(code);
         if (held === undefined) return 'NoSuchPoll';
-        if (!held.poll.names.some((_, index) => idOf(index) === entryId)) return 'NoSuchName';
+        if (entryOf(held, entryId) === undefined) return 'NoSuchName';
+        if (held.closed) return 'Closed';
         const before = held.responses.get(entryId);
         held.responses.set(entryId, {
           ...response,
@@ -66,6 +104,96 @@ export const makeInMemoryPollStore = () => {
         });
         return 'Saved';
       }),
+    ),
+    getManaged: touching((code) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        return held === undefined
+          ? null
+          : {
+              allianceName: held.poll.allianceName,
+              pin: held.poll.pin,
+              closed: held.closed,
+              roster: held.roster.map((entry) => publicEntry(held, entry)),
+              responseCount: held.responses.size,
+            };
+      }),
+    ),
+    updateSettings: touching((code, settings) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll';
+        held.poll = { ...held.poll, ...settings };
+        return 'Saved';
+      }),
+    ),
+    setClosed: touching((code, closed) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll';
+        held.closed = closed;
+        return 'Saved';
+      }),
+    ),
+    addName: touching((code, name) =>
+      Effect.sync((): RosterChange => {
+        const held = created.get(code);
+        if (held === undefined) return { _tag: 'NoSuchPoll' };
+        const checked = validateRosterName(
+          held.roster.map((entry) => entry.name),
+          name,
+        );
+        if (checked._tag === 'Invalid') return { _tag: 'Invalid', problems: checked.problems };
+        const entry = { id: `id-${held.issued++}`, name: checked.name };
+        held.roster.push(entry);
+        return { _tag: 'Saved', entry: publicEntry(held, entry) };
+      }),
+    ),
+    renameName: touching((code, entryId, name) =>
+      Effect.sync((): RosterChange => {
+        const held = created.get(code);
+        if (held === undefined) return { _tag: 'NoSuchPoll' };
+        const entry = entryOf(held, entryId);
+        if (entry === undefined) return { _tag: 'NoSuchName' };
+        const checked = validateRosterName(
+          held.roster.filter((other) => other.id !== entryId).map((other) => other.name),
+          name,
+        );
+        if (checked._tag === 'Invalid') return { _tag: 'Invalid', problems: checked.problems };
+        entry.name = checked.name;
+        return { _tag: 'Saved', entry: publicEntry(held, entry) };
+      }),
+    ),
+    removeName: touching((code, entryId) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll';
+        if (entryOf(held, entryId) === undefined) return 'NoSuchName';
+        held.roster = held.roster.filter((entry) => entry.id !== entryId);
+        held.responses.delete(entryId);
+        return 'Removed';
+      }),
+    ),
+    getManagedResponse: touching((code, entryId) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return { _tag: 'NoSuchPoll' } as const;
+        if (entryOf(held, entryId) === undefined) return { _tag: 'NoSuchName' } as const;
+        return { _tag: 'Found', response: held.responses.get(entryId) ?? null } as const;
+      }),
+    ),
+    deleteResponse: touching((code, entryId) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll';
+        if (entryOf(held, entryId) === undefined) return 'NoSuchName';
+        held.responses.delete(entryId);
+        return 'Deleted';
+      }),
+    ),
+    remove: touching((code) =>
+      Effect.sync(() => (created.delete(code) ? 'Deleted' : 'NoSuchPoll')),
+    ),
   };
   return { created, calls, store };
 };

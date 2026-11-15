@@ -1,14 +1,18 @@
 import * as Cloudflare from '@alchemy.run/cloudflare';
 import * as Drizzle from '@alchemy.run/drizzle/Cloudflare';
+import { validateRosterName } from '@dawn.academy/compromise/PollInput';
+import type { RuntimeContext } from 'alchemy/RuntimeContext';
 import { asc, eq } from 'drizzle-orm';
 import * as Effect from 'effect/Effect';
 
 import {
   decideAccess,
+  type ManagedResponseLookup,
   type NewPoll,
   type PresentedCredentials,
   type ResponseLookup,
-  type StoredPoll,
+  type RosterChange,
+  type StoredManagedPoll,
   type StoredResponse,
 } from './Handlers.ts';
 import { poll, relations, response, rosterEntry } from './schema.ts';
@@ -26,25 +30,71 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
   Effect.gen(function* () {
     // The path is a literal, relative to the directory Alchemy runs in.
     const migrations = yield* Cloudflare.SqlMigrations('../apps/compromise-server/drizzle');
+    const state = yield* Cloudflare.DurableObjectState;
 
     return Effect.gen(function* () {
       const db = yield* Drizzle.DurableObject({ migrations, relations });
+      // `remove` needs the state and the runtime again, after the instance has been built.
+      const runtime = yield* Effect.context<RuntimeContext | Cloudflare.DurableObjectState>();
+
+      /** The poll row, or undefined for an object nobody created a poll in. */
+      const pollRow = () =>
+        db
+          .select({
+            allianceName: poll.allianceName,
+            pin: poll.pin,
+            closed: poll.closed,
+          })
+          .from(poll)
+          .where(eq(poll.id, POLL_ROW_ID))
+          .pipe(Effect.map((rows) => rows[0]));
+
+      /** Whether a roster entry has this identifier. */
+      const hasEntry = (entryId: string) =>
+        db
+          .select({ id: rosterEntry.id })
+          .from(rosterEntry)
+          .where(eq(rosterEntry.id, entryId))
+          .pipe(Effect.map((rows) => rows.length > 0));
 
       /** Why a response cannot be read or stored here, or null when this poll has that name. */
       const missingTarget = (entryId: string) =>
         Effect.gen(function* () {
-          if (
-            (yield* db.select({ id: poll.id }).from(poll).where(eq(poll.id, POLL_ROW_ID)))
-              .length === 0
-          ) {
-            return 'NoSuchPoll' as const;
-          }
-          const entries = yield* db
-            .select({ id: rosterEntry.id })
-            .from(rosterEntry)
-            .where(eq(rosterEntry.id, entryId));
-          return entries.length === 0 ? ('NoSuchName' as const) : null;
+          if ((yield* pollRow()) === undefined) return 'NoSuchPoll' as const;
+          return (yield* hasEntry(entryId)) ? null : ('NoSuchName' as const);
         });
+
+      /** The poll as the poll creator reads it, or null when no poll was created here. */
+      const readManaged = () =>
+        Effect.gen(function* () {
+          const found = yield* pollRow();
+          if (found === undefined) return null;
+
+          const roster = yield* db
+            .select({ id: rosterEntry.id, name: rosterEntry.name })
+            .from(rosterEntry)
+            .orderBy(asc(rosterEntry.position));
+          const responded = new Set(
+            (yield* db.select({ id: response.rosterEntryId }).from(response)).map(({ id }) => id),
+          );
+          const stored: StoredManagedPoll = {
+            allianceName: found.allianceName,
+            pin: found.pin,
+            closed: found.closed,
+            roster: roster.map((entry) => ({ ...entry, responded: responded.has(entry.id) })),
+            responseCount: responded.size,
+          };
+          return stored;
+        });
+
+      /** The names of the roster except one, for the rules a name must meet. */
+      const namesExcept = (entryId: string | undefined) =>
+        db
+          .select({ id: rosterEntry.id, name: rosterEntry.name })
+          .from(rosterEntry)
+          .pipe(
+            Effect.map((rows) => rows.filter((row) => row.id !== entryId).map((row) => row.name)),
+          );
 
       return {
         /**
@@ -93,28 +143,14 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           }).pipe(Effect.orDie),
         /** Resolves to null when nobody created a poll under this object's name. */
         get: () =>
-          Effect.gen(function* () {
-            const rows = yield* db
-              .select({ allianceName: poll.allianceName })
-              .from(poll)
-              .where(eq(poll.id, POLL_ROW_ID));
-            const found = rows[0];
-            if (found === undefined) return null;
-
-            const roster = yield* db
-              .select({ id: rosterEntry.id, name: rosterEntry.name })
-              .from(rosterEntry)
-              .orderBy(asc(rosterEntry.position));
-            const responded = new Set(
-              (yield* db.select({ id: response.rosterEntryId }).from(response)).map(({ id }) => id),
-            );
-            const stored: StoredPoll = {
-              allianceName: found.allianceName,
-              roster: roster.map((entry) => ({ ...entry, responded: responded.has(entry.id) })),
-              responseCount: responded.size,
-            };
-            return stored;
-          }).pipe(Effect.orDie),
+          readManaged().pipe(
+            Effect.map((managed) => {
+              if (managed === null) return null;
+              const { pin: _pin, ...visible } = managed;
+              return visible;
+            }),
+            Effect.orDie,
+          ),
         /** Resolves to the stored response, or to null in it while the name has none. */
         getResponse: (entryId: string) =>
           Effect.gen(function* () {
@@ -129,27 +165,166 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           }).pipe(Effect.orDie),
         /**
          * Stores the response of one roster entry. The first submission sets the first-submitted
-         * time. Every submission sets the last-changed time.
+         * time. Every submission sets the last-changed time. A closed poll stores nothing.
          */
         putResponse: (entryId: string, input: StoredResponse, now: number) =>
+          db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const found = yield* pollRow();
+                if (found === undefined) return 'NoSuchPoll' as const;
+                if (!(yield* hasEntry(entryId))) return 'NoSuchName' as const;
+                if (found.closed) return 'Closed' as const;
+                yield* tx
+                  .insert(response)
+                  .values({
+                    rosterEntryId: entryId,
+                    rows: input.rows,
+                    timeZone: input.timeZone,
+                    firstSubmittedAt: now,
+                    lastChangedAt: now,
+                  })
+                  .onConflictDoUpdate({
+                    target: response.rosterEntryId,
+                    set: { rows: input.rows, timeZone: input.timeZone, lastChangedAt: now },
+                  });
+                return 'Saved' as const;
+              }),
+            )
+            .pipe(Effect.orDie),
+
+        // Management: reached only through the management gate.
+
+        /** The poll with its PIN, or null when nobody created a poll here. */
+        getManaged: () => readManaged().pipe(Effect.orDie),
+        updateSettings: (settings: { allianceName: string; pin: string }) =>
+          Effect.gen(function* () {
+            const updated = yield* db
+              .update(poll)
+              .set({ allianceName: settings.allianceName, pin: settings.pin })
+              .where(eq(poll.id, POLL_ROW_ID))
+              .returning({ id: poll.id });
+            return updated.length === 0 ? ('NoSuchPoll' as const) : ('Saved' as const);
+          }).pipe(Effect.orDie),
+        setClosed: (closed: boolean) =>
+          Effect.gen(function* () {
+            const updated = yield* db
+              .update(poll)
+              .set({ closed })
+              .where(eq(poll.id, POLL_ROW_ID))
+              .returning({ id: poll.id });
+            return updated.length === 0 ? ('NoSuchPoll' as const) : ('Saved' as const);
+          }).pipe(Effect.orDie),
+        /** Adds a name at the end of the roster, if the roster rules allow it. */
+        addName: (name: string) =>
+          db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                if ((yield* pollRow()) === undefined) return { _tag: 'NoSuchPoll' } as RosterChange;
+                const checked = validateRosterName(yield* namesExcept(undefined), name);
+                if (checked._tag === 'Invalid') {
+                  return { _tag: 'Invalid', problems: checked.problems } as RosterChange;
+                }
+                const positions = yield* tx
+                  .select({ position: rosterEntry.position })
+                  .from(rosterEntry);
+                const entry = {
+                  id: crypto.randomUUID(),
+                  name: checked.name,
+                  position: Math.max(-1, ...positions.map((row) => row.position)) + 1,
+                };
+                yield* tx.insert(rosterEntry).values(entry);
+                return {
+                  _tag: 'Saved',
+                  entry: { id: entry.id, name: entry.name, responded: false },
+                } as RosterChange;
+              }),
+            )
+            .pipe(Effect.orDie),
+        /** Renames in place: the identifier stays, and the response with it. */
+        renameName: (entryId: string, name: string) =>
+          db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const missing = yield* missingTarget(entryId);
+                if (missing !== null) return { _tag: missing } as RosterChange;
+                const checked = validateRosterName(yield* namesExcept(entryId), name);
+                if (checked._tag === 'Invalid') {
+                  return { _tag: 'Invalid', problems: checked.problems } as RosterChange;
+                }
+                yield* tx
+                  .update(rosterEntry)
+                  .set({ name: checked.name })
+                  .where(eq(rosterEntry.id, entryId));
+                const responded =
+                  (yield* tx
+                    .select({ id: response.rosterEntryId })
+                    .from(response)
+                    .where(eq(response.rosterEntryId, entryId))).length > 0;
+                return {
+                  _tag: 'Saved',
+                  entry: { id: entryId, name: checked.name, responded },
+                } as RosterChange;
+              }),
+            )
+            .pipe(Effect.orDie),
+        /**
+         * Removes the name and its response. The response is deleted explicitly rather than left to
+         * the foreign key's cascade, so that this holds however the tables were migrated.
+         */
+        removeName: (entryId: string) =>
+          db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const missing = yield* missingTarget(entryId);
+                if (missing !== null) return missing;
+                yield* tx.delete(response).where(eq(response.rosterEntryId, entryId));
+                yield* tx.delete(rosterEntry).where(eq(rosterEntry.id, entryId));
+                return 'Removed' as const;
+              }),
+            )
+            .pipe(Effect.orDie),
+        /** The response with the times it was first submitted and last changed. */
+        getManagedResponse: (entryId: string) =>
+          Effect.gen(function* () {
+            const missing = yield* missingTarget(entryId);
+            if (missing !== null) return { _tag: missing } as const satisfies ManagedResponseLookup;
+            const rows = yield* db
+              .select({
+                rows: response.rows,
+                timeZone: response.timeZone,
+                firstSubmittedAt: response.firstSubmittedAt,
+                lastChangedAt: response.lastChangedAt,
+              })
+              .from(response)
+              .where(eq(response.rosterEntryId, entryId));
+            return {
+              _tag: 'Found',
+              response: rows[0] ?? null,
+            } as const satisfies ManagedResponseLookup;
+          }).pipe(Effect.orDie),
+        deleteResponse: (entryId: string) =>
           Effect.gen(function* () {
             const missing = yield* missingTarget(entryId);
             if (missing !== null) return missing;
-            yield* db
-              .insert(response)
-              .values({
-                rosterEntryId: entryId,
-                rows: input.rows,
-                timeZone: input.timeZone,
-                firstSubmittedAt: now,
-                lastChangedAt: now,
-              })
-              .onConflictDoUpdate({
-                target: response.rosterEntryId,
-                set: { rows: input.rows, timeZone: input.timeZone, lastChangedAt: now },
-              });
-            return 'Saved' as const;
+            yield* db.delete(response).where(eq(response.rosterEntryId, entryId));
+            return 'Deleted' as const;
           }).pipe(Effect.orDie),
+        /**
+         * Deletes the object's storage: the poll, the roster, the responses and the migration
+         * bookkeeping. (The name is `remove` because `delete` is reserved by the RPC proxy.)
+         *
+         * This instance stays alive after `deleteAll()` with its tables gone, so the migrations are
+         * applied again straight away. The object is then what a code nobody created reaches: empty
+         * tables and no poll row, which answers "no such poll" and stores nothing.
+         */
+        remove: () =>
+          Effect.gen(function* () {
+            if ((yield* pollRow()) === undefined) return 'NoSuchPoll' as const;
+            yield* state.storage.deleteAll();
+            yield* migrations.apply();
+            return 'Deleted' as const;
+          }).pipe(Effect.provideContext(runtime), Effect.orDie),
       };
     });
   }),

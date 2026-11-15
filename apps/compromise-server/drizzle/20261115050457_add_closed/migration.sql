@@ -1,0 +1,1 @@
+ALTER TABLE `poll` ADD `closed` integer DEFAULT false NOT NULL;

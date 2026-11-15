@@ -1,20 +1,28 @@
 import {
   CompromiseApi,
   InvalidPollInput,
+  InvalidTimeZone,
+  ManagementGate,
+  type ManagedResponse,
   managementKeyHeader,
+  NoSuchName,
   pinHeader,
   PlayerGate,
-  InvalidTimeZone,
-  NoSuchName,
+  PollClosed,
   PollNotFound,
   type ResponseBody,
   type RosterEntry,
+  WrongManagementKey,
   WrongPin,
 } from '@dawn.academy/compromise/Api';
 import { normalise } from '@dawn.academy/compromise/Availability';
 import { generateManagementKey, hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import { claimFreshPollCode } from '@dawn.academy/compromise/PollCode';
-import { validatePollInput } from '@dawn.academy/compromise/PollInput';
+import {
+  type PollInputProblem,
+  validatePollInput,
+  validateSettings,
+} from '@dawn.academy/compromise/PollInput';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
@@ -37,6 +45,12 @@ export interface StoredPoll {
   readonly allianceName: string;
   readonly roster: ReadonlyArray<RosterEntry>;
   readonly responseCount: number;
+  readonly closed: boolean;
+}
+
+/** A poll as the poll creator reads it: what a player reads, and the PIN. */
+export interface StoredManagedPoll extends StoredPoll {
+  readonly pin: string;
 }
 
 /** What a request brought to prove it may open a poll. The management secret is only ever handled as its hash. */
@@ -49,19 +63,27 @@ export interface PresentedCredentials {
 export type AccessDecision = 'granted' | 'refused' | 'missing';
 
 /**
- * The one rule for opening a poll: its PIN, or its management secret. Nothing empty ever matches,
- * so a poll stored before PINs existed and a request that sent nothing cannot meet in the middle.
+ * The rule for opening a poll as a player: its PIN, or its management secret. Nothing empty ever
+ * matches, so a poll stored before PINs existed and a request that sent nothing cannot meet in the
+ * middle.
  */
 export const decideAccess = (
   poll: { readonly pin: string; readonly managementKeyHash: string },
   presented: PresentedCredentials,
 ): 'granted' | 'refused' =>
   (presented.pin !== undefined && presented.pin !== '' && presented.pin === poll.pin) ||
-  (presented.managementKeyHash !== undefined &&
-    presented.managementKeyHash !== '' &&
-    presented.managementKeyHash === poll.managementKeyHash)
+  holdsManagementKey(poll, presented)
     ? 'granted'
     : 'refused';
+
+/** Whether the request brought the poll's management secret. The PIN is no substitute. */
+export const holdsManagementKey = (
+  poll: { readonly managementKeyHash: string },
+  presented: PresentedCredentials,
+): boolean =>
+  presented.managementKeyHash !== undefined &&
+  presented.managementKeyHash !== '' &&
+  presented.managementKeyHash === poll.managementKeyHash;
 
 /** A response as a player sees it: the times it was stored at never leave the poll. */
 export type StoredResponse = ResponseBody;
@@ -72,6 +94,19 @@ export type ResponseLookup =
   /** `response` is null while the name has not responded. */
   | { readonly _tag: 'Found'; readonly response: StoredResponse | null };
 
+export type ManagedResponseLookup =
+  | { readonly _tag: 'NoSuchPoll' }
+  | { readonly _tag: 'NoSuchName' }
+  /** `response` is null while the name has not responded. */
+  | { readonly _tag: 'Found'; readonly response: ManagedResponse | null };
+
+/** The outcome of adding a name to the roster or renaming one. */
+export type RosterChange =
+  | { readonly _tag: 'NoSuchPoll' }
+  | { readonly _tag: 'NoSuchName' }
+  | { readonly _tag: 'Invalid'; readonly problems: ReadonlyArray<PollInputProblem> }
+  | { readonly _tag: 'Saved'; readonly entry: RosterEntry };
+
 /** Where polls live. In production, one Durable Object per code. */
 export interface PollStore {
   /** Resolves to false, storing nothing, when the code is already in use. */
@@ -79,7 +114,7 @@ export interface PollStore {
   /**
    * Whether the credentials open this poll. Resolves to 'missing' for a code nobody created, which
    * is not the same as 'refused': a code's existence is not secret, only the poll's contents are.
-   * The check runs inside the poll's object, next to the PIN it compares against.
+   * The check runs inside the poll's object, next to the PIN it compares against. Both gates use it.
    */
   readonly checkAccess: (
     code: string,
@@ -90,18 +125,62 @@ export interface PollStore {
   readonly getResponse: (code: string, entryId: string) => Effect.Effect<ResponseLookup>;
   /**
    * Stores the response of one roster entry. The first one sets the first-submitted time; every
-   * one sets the last-changed time, both to `now` (milliseconds since the epoch).
+   * one sets the last-changed time, both to `now` (milliseconds since the epoch). A closed poll
+   * stores nothing and answers 'Closed'; the check and the write are one step inside the object.
    */
   readonly putResponse: (
     code: string,
     entryId: string,
     response: StoredResponse,
     now: number,
-  ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Saved'>;
+  ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Closed' | 'Saved'>;
+
+  // Management. Every method below is called only from behind `ManagementGate`.
+
+  /** The poll as the poll creator reads it. Null when nobody created a poll under this code. */
+  readonly getManaged: (code: string) => Effect.Effect<StoredManagedPoll | null>;
+  readonly updateSettings: (
+    code: string,
+    settings: { readonly allianceName: string; readonly pin: string },
+  ) => Effect.Effect<'NoSuchPoll' | 'Saved'>;
+  readonly setClosed: (code: string, closed: boolean) => Effect.Effect<'NoSuchPoll' | 'Saved'>;
+  /** The roster rules are checked inside the object, against the roster as it is at that moment. */
+  readonly addName: (code: string, name: string) => Effect.Effect<RosterChange>;
+  /** The name keeps its identifier, and so its response. */
+  readonly renameName: (code: string, entryId: string, name: string) => Effect.Effect<RosterChange>;
+  /** Deletes the name's response with it. */
+  readonly removeName: (
+    code: string,
+    entryId: string,
+  ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Removed'>;
+  readonly getManagedResponse: (
+    code: string,
+    entryId: string,
+  ) => Effect.Effect<ManagedResponseLookup>;
+  readonly deleteResponse: (
+    code: string,
+    entryId: string,
+  ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Deleted'>;
+  /** Deletes everything the object stores. Afterwards the code behaves as if nobody had created it. */
+  readonly remove: (code: string) => Effect.Effect<'NoSuchPoll' | 'Deleted'>;
 }
 
+/** Reads the credentials a request brought and asks the poll's object about them. */
+const presentedBy = (request: HttpServerRequest.HttpServerRequest) =>
+  Effect.gen(function* () {
+    const managementKey = request.headers[managementKeyHeader];
+    const presented: PresentedCredentials = {
+      pin: request.headers[pinHeader],
+      managementKeyHash:
+        managementKey === undefined
+          ? undefined
+          : yield* Effect.promise(() => hashManagementKey(managementKey)),
+    };
+    return presented;
+  });
+
 /**
- * The gate itself, for every endpoint in `PlayerGroup`. It reads the PIN or the management secret
+ * The PIN gate itself, for every endpoint in `PlayerGroup`. It reads the PIN or the management secret
  * from the request headers and the poll code from the route. It fails with `PollNotFound` for a code
  * nobody created, before looking at any credential, and with `WrongPin` unless the poll's object
  * accepts them. A route without a `:code` is refused too, so the gate fails closed.
@@ -113,17 +192,30 @@ export const makePlayerGate = (store: PollStore) =>
       const { code } = yield* HttpRouter.params;
       if (code === undefined) return yield* Effect.fail(new WrongPin());
 
-      const managementKey = request.headers[managementKeyHeader];
-      const presented: PresentedCredentials = {
-        pin: request.headers[pinHeader],
-        managementKeyHash:
-          managementKey === undefined
-            ? undefined
-            : yield* Effect.promise(() => hashManagementKey(managementKey)),
-      };
-      const decision = yield* store.checkAccess(code, presented);
+      const decision = yield* store.checkAccess(code, yield* presentedBy(request));
       if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
       if (decision === 'refused') return yield* Effect.fail(new WrongPin());
+      return yield* httpEffect;
+    }),
+  );
+
+/**
+ * The management gate, for every endpoint in `ManagementGroup`. Only the management secret opens
+ * it: the PIN is dropped before the check, so a poll's players cannot manage it. A code nobody
+ * created fails with `PollNotFound` before any credential is looked at. A route without a `:code`
+ * is refused, so the gate fails closed.
+ */
+export const makeManagementGate = (store: PollStore) =>
+  Layer.succeed(ManagementGate, (httpEffect) =>
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const { code } = yield* HttpRouter.params;
+      if (code === undefined) return yield* Effect.fail(new WrongManagementKey());
+
+      const presented = yield* presentedBy(request);
+      const decision = yield* store.checkAccess(code, { ...presented, pin: undefined });
+      if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
+      if (decision === 'refused') return yield* Effect.fail(new WrongManagementKey());
       return yield* httpEffect;
     }),
   );
@@ -196,18 +288,127 @@ export const makePlayerHandlers = (store: PollStore) =>
           if (result === 'NoSuchName') {
             return yield* Effect.fail(new NoSuchName({ entryId: params.entryId }));
           }
+          if (result === 'Closed') return yield* Effect.fail(new PollClosed({ code: params.code }));
           return { saved: true } as const;
         }),
       ),
   );
 
 /**
- * The whole API: every group's handlers and the gate that guards the player group. The Worker
- * serves exactly this and the gate tests drive exactly this. It still needs the platform services.
+ * Behind the management gate: see `ManagementGate`. A new management endpoint's handler goes here.
+ * Every handler fails with `PollNotFound` when its poll turns out to be missing, so a poll deleted
+ * between the gate and the handler is reported as it is.
+ */
+export const makeManagementHandlers = (store: PollStore) => {
+  const notFound = (code: string) => Effect.fail(new PollNotFound({ code }));
+  const noSuchName = (entryId: string) => Effect.fail(new NoSuchName({ entryId }));
+
+  /** Turns a roster change into its entry, or into the typed failure it stands for. */
+  const settled = (
+    code: string,
+    entryId: string | undefined,
+    change: RosterChange,
+  ): Effect.Effect<
+    { readonly entry: RosterEntry },
+    PollNotFound | NoSuchName | InvalidPollInput
+  > => {
+    switch (change._tag) {
+      case 'NoSuchPoll':
+        return notFound(code);
+      case 'NoSuchName':
+        return noSuchName(entryId ?? '');
+      case 'Invalid':
+        return Effect.fail(new InvalidPollInput({ problems: change.problems }));
+      case 'Saved':
+        return Effect.succeed({ entry: change.entry });
+    }
+  };
+
+  return HttpApiBuilder.group(CompromiseApi, 'management', (group) =>
+    group
+      .handle('getManagedPoll', ({ params }) =>
+        store
+          .getManaged(params.code)
+          .pipe(
+            Effect.flatMap((found) =>
+              found === null ? notFound(params.code) : Effect.succeed(found),
+            ),
+          ),
+      )
+      .handle('updateSettings', ({ params, payload }) =>
+        Effect.gen(function* () {
+          const result = validateSettings(payload);
+          if (result._tag === 'Invalid') {
+            return yield* Effect.fail(new InvalidPollInput({ problems: result.problems }));
+          }
+          const saved = yield* store.updateSettings(params.code, result.value);
+          if (saved === 'NoSuchPoll') return yield* notFound(params.code);
+          return result.value;
+        }),
+      )
+      .handle('setClosed', ({ params, payload }) =>
+        Effect.gen(function* () {
+          const saved = yield* store.setClosed(params.code, payload.closed);
+          if (saved === 'NoSuchPoll') return yield* notFound(params.code);
+          return { closed: payload.closed };
+        }),
+      )
+      .handle('addName', ({ params, payload }) =>
+        store.addName(params.code, payload.name).pipe(
+          Effect.flatMap((change) => settled(params.code, undefined, change)),
+          // Adding names no entry, so the store never answers NoSuchName.
+          Effect.catchTag('NoSuchName', Effect.die),
+        ),
+      )
+      .handle('renameName', ({ params, payload }) =>
+        store
+          .renameName(params.code, params.entryId, payload.name)
+          .pipe(Effect.flatMap((change) => settled(params.code, params.entryId, change))),
+      )
+      .handle('removeName', ({ params }) =>
+        Effect.gen(function* () {
+          const result = yield* store.removeName(params.code, params.entryId);
+          if (result === 'NoSuchPoll') return yield* notFound(params.code);
+          if (result === 'NoSuchName') return yield* noSuchName(params.entryId);
+          return { removed: true } as const;
+        }),
+      )
+      .handle('getManagedResponse', ({ params }) =>
+        Effect.gen(function* () {
+          const found = yield* store.getManagedResponse(params.code, params.entryId);
+          if (found._tag === 'NoSuchPoll') return yield* notFound(params.code);
+          if (found._tag === 'NoSuchName') return yield* noSuchName(params.entryId);
+          return { response: found.response };
+        }),
+      )
+      .handle('deleteResponse', ({ params }) =>
+        Effect.gen(function* () {
+          const result = yield* store.deleteResponse(params.code, params.entryId);
+          if (result === 'NoSuchPoll') return yield* notFound(params.code);
+          if (result === 'NoSuchName') return yield* noSuchName(params.entryId);
+          return { deleted: true } as const;
+        }),
+      )
+      .handle('deletePoll', ({ params }) =>
+        Effect.gen(function* () {
+          const result = yield* store.remove(params.code);
+          if (result === 'NoSuchPoll') return yield* notFound(params.code);
+          return { deleted: true } as const;
+        }),
+      ),
+  );
+};
+
+/**
+ * The whole API: every group's handlers and the gates that guard the player and management
+ * groups. The Worker serves exactly this and the gate tests drive exactly this. It still needs
+ * the platform services.
  */
 export const makeApiLayer = (store: PollStore) =>
   HttpApiBuilder.layer(CompromiseApi).pipe(
     Layer.provide(makePollHandlers(store)),
     Layer.provide(makePlayerHandlers(store)),
+    Layer.provide(makeManagementHandlers(store)),
     Layer.provide(makePlayerGate(store)),
+    Layer.provide(makeManagementGate(store)),
   );

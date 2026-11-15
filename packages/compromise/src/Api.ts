@@ -82,6 +82,30 @@ export class PlayerGate extends HttpApiMiddleware.Service<PlayerGate>()('comprom
   error: [PollNotFound, WrongPin],
 }) {}
 
+/** The management secret is missing or wrong. A code nobody created gets `PollNotFound` instead. */
+export class WrongManagementKey extends Schema.TaggedError<WrongManagementKey>()(
+  'WrongManagementKey',
+  {},
+  { httpApiStatus: 401 },
+) {}
+
+/**
+ * The management gate. It runs before an endpoint's own code and lets a request through only with
+ * the poll's management secret (`managementKeyHeader`), never with the PIN, for the poll named by
+ * the `:code` in the endpoint's path. See `ManagementGroup`.
+ */
+export class ManagementGate extends HttpApiMiddleware.Service<ManagementGate>()(
+  'compromise/ManagementGate',
+  { error: [PollNotFound, WrongManagementKey] },
+) {}
+
+/** The poll is closed: it takes no new responses and no corrections. The poll creator can reopen it. */
+export class PollClosed extends Schema.TaggedError<PollClosed>()(
+  'PollClosed',
+  { code: Schema.String },
+  { httpApiStatus: 409 },
+) {}
+
 const createPoll = HttpApiEndpoint.post('createPoll', '/polls', {
   payload: CreatePollPayload,
   success: Schema.Struct({ code: PollCode, managementKey: Schema.String }),
@@ -95,6 +119,8 @@ const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
     roster: Schema.Array(RosterEntry),
     /** How many roster names have a response. */
     responseCount: Schema.Number,
+    /** Whether the poll is closed to responses. */
+    closed: Schema.Boolean,
   }),
   error: PollNotFound,
 });
@@ -124,8 +150,9 @@ const submitResponse = HttpApiEndpoint.put('submitResponse', '/polls/:code/respo
   params: entryParams,
   payload: ResponseBody,
   success: Schema.Struct({ saved: Schema.Literal(true) }),
-  error: [PollNotFound, NoSuchName, InvalidTimeZone],
+  error: [PollNotFound, NoSuchName, InvalidTimeZone, PollClosed],
 });
+
 /** Open to anyone: creating a poll needs no PIN, because there is nothing to protect yet. */
 export const PollsGroup = HttpApiGroup.make('polls').add(createPoll);
 
@@ -145,8 +172,121 @@ export const PlayerGroup = HttpApiGroup.make('player')
   .add(submitResponse)
   .middleware(PlayerGate);
 
+/** What the poll creator reads about the poll: the player's view plus the PIN. */
+const getManagedPoll = HttpApiEndpoint.get('getManagedPoll', '/polls/:code/manage', {
+  params: Schema.Struct({ code: Schema.String }),
+  success: Schema.Struct({
+    allianceName: Schema.String,
+    /** The current PIN, readable here so the poll creator can share it again. */
+    pin: Schema.String,
+    closed: Schema.Boolean,
+    roster: Schema.Array(RosterEntry),
+    responseCount: Schema.Number,
+  }),
+  error: PollNotFound,
+});
+
+const updateSettings = HttpApiEndpoint.put('updateSettings', '/polls/:code/manage/settings', {
+  params: Schema.Struct({ code: Schema.String }),
+  payload: Schema.Struct({
+    allianceName: Schema.String.check(Schema.isMaxLength(1_000)),
+    pin: Schema.String.check(Schema.isMaxLength(100)),
+  }),
+  success: Schema.Struct({ allianceName: Schema.String, pin: Schema.String }),
+  error: [PollNotFound, InvalidPollInput],
+});
+
+/** Closing and reopening is by hand. The poll creator keeps every ability either way. */
+const setClosed = HttpApiEndpoint.put('setClosed', '/polls/:code/manage/closed', {
+  params: Schema.Struct({ code: Schema.String }),
+  payload: Schema.Struct({ closed: Schema.Boolean }),
+  success: Schema.Struct({ closed: Schema.Boolean }),
+  error: PollNotFound,
+});
+
+const NamePayload = Schema.Struct({ name: Schema.String.check(Schema.isMaxLength(1_000)) });
+
+const addName = HttpApiEndpoint.post('addName', '/polls/:code/manage/roster', {
+  params: Schema.Struct({ code: Schema.String }),
+  payload: NamePayload,
+  success: Schema.Struct({ entry: RosterEntry }),
+  error: [PollNotFound, InvalidPollInput],
+});
+
+/** The name keeps its identifier, and so its response. */
+const renameName = HttpApiEndpoint.put('renameName', '/polls/:code/manage/roster/:entryId', {
+  params: entryParams,
+  payload: NamePayload,
+  success: Schema.Struct({ entry: RosterEntry }),
+  error: [PollNotFound, NoSuchName, InvalidPollInput],
+});
+
+/** Removes the name and deletes its response. Asking for confirmation is the caller's job. */
+const removeName = HttpApiEndpoint.delete('removeName', '/polls/:code/manage/roster/:entryId', {
+  params: entryParams,
+  success: Schema.Struct({ removed: Schema.Literal(true) }),
+  error: [PollNotFound, NoSuchName],
+});
+
+/** A response as the poll creator reads it: with the times it was first submitted and last changed, in milliseconds since the epoch. */
+export const ManagedResponse = Schema.Struct({
+  ...ResponseBody.fields,
+  firstSubmittedAt: Schema.Number,
+  lastChangedAt: Schema.Number,
+});
+export type ManagedResponse = typeof ManagedResponse.Type;
+
+const getManagedResponse = HttpApiEndpoint.get(
+  'getManagedResponse',
+  '/polls/:code/manage/responses/:entryId',
+  {
+    params: entryParams,
+    success: Schema.Struct({ response: Schema.NullOr(ManagedResponse) }),
+    error: [PollNotFound, NoSuchName],
+  },
+);
+
+const deleteResponse = HttpApiEndpoint.delete(
+  'deleteResponse',
+  '/polls/:code/manage/responses/:entryId',
+  {
+    params: entryParams,
+    success: Schema.Struct({ deleted: Schema.Literal(true) }),
+    error: [PollNotFound, NoSuchName],
+  },
+);
+
+/** Removes everything the poll holds, for good. Both links then report no such poll. */
+const deletePoll = HttpApiEndpoint.delete('deletePoll', '/polls/:code/manage', {
+  params: Schema.Struct({ code: Schema.String }),
+  success: Schema.Struct({ deleted: Schema.Literal(true) }),
+  error: PollNotFound,
+});
+
+/**
+ * Everything the poll creator can do. THIS IS THE SEAM FOR THE MANAGEMENT KEY: add a management
+ * endpoint to this group, before `.middleware(ManagementGate)`, with a path of
+ * `/polls/:code/manage/...`, and it is gated with nothing else to do. The PIN does not open it.
+ *
+ * `.middleware` only covers the endpoints added before it, so it must stay the last call.
+ * `apps/compromise-server/src/Gate.test.ts` reads the whole contract and fails for any endpoint in
+ * this group that lets a request through without the key.
+ */
+export const ManagementGroup = HttpApiGroup.make('management')
+  .add(getManagedPoll)
+  .add(updateSettings)
+  .add(setClosed)
+  .add(addName)
+  .add(renameName)
+  .add(removeName)
+  .add(getManagedResponse)
+  .add(deleteResponse)
+  .add(deletePoll)
+  .middleware(ManagementGate);
+
 /** Declared once: the Worker serves it and the web app derives its client from it. */
 export class CompromiseApi extends HttpApi.make('CompromiseApi')
   .add(PollsGroup)
   .add(PlayerGroup)
+  .add(ManagementGroup)
   .prefix('/api') {}
