@@ -34,7 +34,7 @@ import { defineMessageUnion } from 'foldkit/message';
 import { defineTaggedUnion } from 'foldkit/schema';
 import { modifyFields } from 'foldkit/struct';
 
-import { Language, catalogues, directionOf, fallbackLanguage, type Messages } from './Catalogue';
+import { catalogues, directionOf, htmlLangOf, Language, type Messages } from './Catalogue';
 import {
   blankForm,
   changedFrom,
@@ -49,6 +49,8 @@ import {
   timeZoneChoices,
   zoneLabel,
 } from './Form';
+import { Flags, saveLanguage } from './LanguageStore';
+import { languageSwitcherView } from './LanguageSwitcher';
 import * as Manage from './Manage';
 import { ResultsState, resultsView } from './ManageResults';
 import { forgetPin, readPin, savePin } from './PinStore';
@@ -154,6 +156,8 @@ export type Model = typeof Model.Type;
 // MESSAGE
 
 export const Message = defineMessageUnion({
+  SelectedLanguage: { language: Language },
+  CompletedSaveLanguage: {},
   UpdatedAllianceName: { value: Schema.String },
   UpdatedRoster: { value: Schema.String },
   UpdatedPin: { value: Schema.String },
@@ -254,6 +258,12 @@ export const CreatePoll = Command.define('CreatePoll', {
       Effect.catchCause(() => Effect.succeed(Message.FailedCreatePoll())),
       Effect.provide(Http.layer),
     ),
+});
+
+export const SaveLanguage = Command.define('SaveLanguage', {
+  args: { language: Language },
+  messages: [Message.CompletedSaveLanguage],
+  execute: ({ language }) => saveLanguage(language).pipe(Effect.as(Message.CompletedSaveLanguage())),
 });
 
 export const ReadStoredPin = Command.define('ReadStoredPin', {
@@ -500,8 +510,10 @@ const pageForUrl = (
     NotFound: ({ path }) => ({ model: { language, origin, page: Page.NotFound({ path }) } }),
   });
 
-export const init: Runtime.RoutingApplicationInit<Model, Message> = (url) =>
-  pageForUrl(url, fallbackLanguage, originOf(url));
+export { Flags };
+
+export const init: Runtime.RoutingApplicationInit<Model, Message, Flags> = (flags, url) =>
+  pageForUrl(url, flags.language, originOf(url));
 
 // UPDATE
 
@@ -1139,6 +1151,11 @@ export const update = (model: Model, message: Message) =>
         },
         NotFound: () => ({ model }),
       }),
+    SelectedLanguage: ({ language }) => ({
+      model: modifyFields(model, { language: () => language }),
+      commands: [SaveLanguage({ language })],
+    }),
+    CompletedSaveLanguage: () => ({ model }),
     ChangedUrl: ({ url }) => pageForUrl(url, model.language, model.origin),
     CompletedPushUrl: () => ({ model }),
     CompletedLoadUrl: () => ({ model }),
@@ -1780,8 +1797,19 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const t = catalogues[model.language];
   return {
     title: t.pageTitle,
-    lang: model.language,
+    lang: htmlLangOf(model.language),
     dir: directionOf(model.language),
-    body: pageView(model, t, h),
+    body: h.div(
+      [],
+      [
+        languageSwitcherView(
+          model.language,
+          t,
+          (language) => Message.SelectedLanguage({ language }),
+          h,
+        ),
+        pageView(model, t, h),
+      ],
+    ),
   };
 };

@@ -1,0 +1,211 @@
+/**
+ * Every piece of visible text. A language that lacks one of these does not compile, so
+ * that no screen shows a hole. A name is never placed inside one of these sentences:
+ * a name always gets an element of its own.
+ */
+export interface Messages {
+  readonly pageTitle: string;
+  readonly loading: string;
+  readonly createPollLink: string;
+  /** The name of the language switcher, said to screen readers. */
+  readonly languageLabel: string;
+  readonly pageNotFound: string;
+
+  readonly createPollHeading: string;
+  readonly utcNotice: string;
+  readonly allianceNameLabel: string;
+  readonly rosterLabel: string;
+  readonly rosterHint: string;
+  readonly pinLabel: string;
+  readonly pinHint: string;
+  readonly createPollButton: string;
+  readonly creatingPoll: string;
+  readonly createFailed: string;
+
+  readonly problemsHeading: string;
+  readonly invalidAllianceName: (max: number) => string;
+  readonly emptyRoster: string;
+  readonly duplicateNames: string;
+  readonly tooManyNames: (count: number, max: number) => string;
+  readonly nameTooLong: (max: number) => string;
+  readonly invalidPin: (min: number, max: number) => string;
+
+  readonly pollCreatedHeading: string;
+  readonly pollLinkLabel: string;
+  readonly managementLinkLabel: string;
+  readonly managementLinkWarning: string;
+
+  readonly pinPromptHeading: string;
+  readonly pinPromptHint: string;
+  readonly openPollButton: string;
+  readonly wrongPin: string;
+  readonly pinChanged: string;
+  /** Said for a visitor who tried too many PINs or created too many polls, and for a poll that refuses every PIN for a while. */
+  readonly tooManyAttempts: string;
+
+  readonly noSuchPoll: string;
+  readonly pollUnavailable: string;
+  readonly searchLabel: string;
+  readonly responded: (count: number) => string;
+  readonly rosterSize: (count: number) => string;
+  readonly noNamesMatch: string;
+
+  readonly respondedMark: string;
+  readonly savedNotice: string;
+  readonly loadResponseFailed: string;
+  readonly backToNames: string;
+  readonly respondingAs: string;
+  readonly existingResponseWarning: string;
+  readonly pickAnotherName: string;
+  readonly editExistingResponse: string;
+
+  readonly timesIn: (zone: string) => string;
+  readonly timeZoneLabel: string;
+  readonly showUtc: string;
+  readonly showMyTime: string;
+  readonly utcLabel: string;
+  readonly freeQuestion: string;
+  readonly freeHint: string;
+  readonly noRowsYet: string;
+  readonly rowFrom: (position: number) => string;
+  readonly rowTo: (position: number) => string;
+  readonly rowLevel: (position: number) => string;
+  readonly removeRow: (position: number) => string;
+  readonly levelAlways: string;
+  readonly levelAlwaysMeaning: string;
+  readonly levelUsually: string;
+  readonly levelUsuallyMeaning: string;
+  readonly tooShort: string;
+  readonly runsPastMidnight: string;
+  readonly addRow: string;
+  readonly rowLimit: (max: number) => string;
+  readonly dayStrip: string;
+  readonly countsForHeading: string;
+  readonly countsAsNever: string;
+  readonly timeZoneChanged: (stored: string, current: string) => string;
+  readonly confirmTimeZone: (zone: string) => string;
+  readonly confirmTimeZoneFirst: string;
+  readonly submitResponse: string;
+  readonly savingResponse: string;
+  readonly saveFailed: string;
+  readonly pollClosedNotice: string;
+
+  readonly manageHeading: string;
+  readonly managementLinkInvalid: string;
+  readonly actionFailed: string;
+  readonly savingChanges: string;
+  readonly changeRefusedHeading: string;
+  readonly emptyName: string;
+  readonly cancel: string;
+  readonly linksHeading: string;
+
+  readonly openingHeading: string;
+  readonly pollIsOpen: string;
+  /** When a poll nobody uses deletes itself. `date` is a day in UTC. */
+  readonly deletesOn: (date: string) => string;
+  readonly pollIsClosed: string;
+  readonly openMeans: string;
+  readonly closedMeans: string;
+  readonly closePoll: string;
+  readonly reopenPoll: string;
+
+  readonly settingsHeading: string;
+  readonly currentPinLabel: string;
+  readonly currentPinHint: string;
+  readonly saveSettings: string;
+  readonly settingsSaved: string;
+  readonly settingsFailed: string;
+
+  readonly rosterHeading: string;
+  readonly renameName: string;
+  readonly removeName: string;
+  readonly renameLabel: string;
+  readonly saveName: string;
+  readonly nameSaveFailed: string;
+  readonly removeNameWarning: string;
+  readonly confirmRemoveName: string;
+  readonly addNameLabel: string;
+  readonly addName: string;
+  readonly nameAdded: string;
+
+  readonly responsesHeading: string;
+  readonly noResponsesYet: string;
+  readonly readResponse: string;
+  readonly closeResponse: string;
+  readonly noResponseYet: string;
+  readonly firstSubmitted: string;
+  readonly lastChanged: string;
+  readonly deleteResponse: string;
+  readonly deleteResponseWarning: string;
+  readonly confirmDeleteResponse: string;
+
+  readonly deletePollHeading: string;
+  readonly deletePollHint: string;
+  readonly deletePollWarning: string;
+  readonly confirmDeletePoll: string;
+  readonly deletePoll: string;
+  readonly pollDeleted: string;
+
+  readonly manageKeyRefused: string;
+  readonly resultsUnavailable: string;
+  readonly noResultYet: string;
+  readonly yourTime: string;
+  readonly bestHeading: string;
+  readonly alternativeHeading: string;
+  readonly backToBest: string;
+  readonly huntName: (hunt: 1 | 2) => string;
+  readonly playersCount: (count: number) => string;
+  readonly tiedStarts: (from: string, to: string) => string;
+  readonly expectedAttendance: string;
+  readonly moreCanJoinEither: (count: number) => string;
+  readonly respondedOfRoster: (responded: number, roster: number) => string;
+  readonly validUntil: (date: string) => string;
+  readonly addsNobody: (hunt: string) => string;
+  readonly chartHeading: string;
+  readonly chartLabel: string;
+  readonly chartCaption: string;
+  readonly chartDisabledCaption: string;
+  readonly usuallyCountsHalf: string;
+  readonly whoCanComeHeading: string;
+  readonly groupOnly: (hunt: string) => string;
+  readonly groupEither: string;
+  readonly groupNeither: string;
+  readonly otherOptionsHeading: string;
+  readonly optionPair: (bt1: string, bt2: string) => string;
+  readonly optionBest: string;
+  readonly optionBelow: (amount: string) => string;
+  readonly noResponseHeading: (count: number) => string;
+
+  /** Slot rules: the editor, shown on the creation screen and the management page. */
+  readonly slotRulesHeading: string;
+  readonly slotRulesHint: string;
+  readonly noSlotRules: string;
+  readonly addSlotRule: string;
+  readonly slotRuleLimit: (max: number) => string;
+  readonly slotRuleLabel: (position: number) => string;
+  readonly removeSlotRule: (position: number) => string;
+  readonly slotRuleKindLabel: (position: number) => string;
+  readonly slotRuleKindDisable: string;
+  readonly slotRuleKindEarlier: string;
+  readonly slotRuleKindLater: string;
+  readonly slotRuleFrom: (position: number) => string;
+  readonly slotRuleTo: (position: number) => string;
+  readonly slotRuleNoteTime: (position: number) => string;
+  readonly slotRuleNoteTimeHint: string;
+  readonly tooManySlotRules: (count: number, max: number) => string;
+  readonly invalidSlotRule: (position: number) => string;
+  readonly noteTimeInsideRange: (position: number) => string;
+  readonly saveSlotRules: string;
+  readonly slotRulesSaved: string;
+  readonly slotRulesFailed: string;
+  /** Warns that players answered before a note existed: `count` is how many. */
+  readonly noteUnsavedWarning: (position: number, count: number) => string;
+  readonly noteSavedWarning: (position: number, count: number) => string;
+
+  /** What a slot rule says to the people who see it. A time is passed in, never a name. */
+  readonly noteEarlier: (time: string) => string;
+  readonly noteLater: (time: string) => string;
+  readonly slotDisabledLine: string;
+  readonly huntNote: (hunt: string, note: string) => string;
+  readonly noValidPair: string;
+}

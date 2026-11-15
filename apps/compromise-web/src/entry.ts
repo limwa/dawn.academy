@@ -1,9 +1,11 @@
 import { Runtime } from 'foldkit';
 
-import { Message, Model, init, update, view } from './main';
+import { startingLanguage } from './LanguageStore';
+import { Flags, Message, Model, init, update, view } from './main';
 
 const application = Runtime.makeApplication({
   Model,
+  Flags,
   init,
   update,
   view,
@@ -17,4 +19,4 @@ const application = Runtime.makeApplication({
   },
 });
 
-Runtime.run(application);
+Runtime.run(application, { flags: startingLanguage });
