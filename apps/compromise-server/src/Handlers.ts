@@ -42,6 +42,7 @@ import * as HttpRouter from 'effect/http/HttpRouter';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as Layer from 'effect/Layer';
 
+import { makeBlockedVisitors } from './BlockedVisitors.ts';
 import { isLocked, recordWrongPin, type PinGuard } from './PinGuard.ts';
 
 /** A poll as it is first stored. */
@@ -298,34 +299,42 @@ const credentialsOf = (acceptPin: boolean) =>
  * The PIN gate. It reads the credentials from the request headers and the poll code from the
  * route. It fails with `PollNotFound` for a code nobody created, before looking at any credential,
  * and with `WrongPin` unless the poll's object accepts them. A poll that is locked by too many
- * wrong PINs fails with `TooManyAttempts`, the right PIN included, and so does a visitor whose
- * wrong PINs come too fast. The management key always opens the poll.
+ * wrong PINs fails with `TooManyAttempts`, the right PIN included. So does a visitor whose wrong
+ * PINs come too fast, for the rest of the minute: their PINs are not even shown to the poll, so
+ * they are not counted against it either. The management key always opens the poll.
  */
-export const makePlayerGate = (store: PollStore, limits: VisitorLimits) =>
-  Layer.succeed(PlayerGate, <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
+export const makePlayerGate = (store: PollStore, limits: VisitorLimits) => {
+  const blocked = makeBlockedVisitors();
+  return Layer.succeed(PlayerGate, <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const { request, code, presented } = yield* credentialsOf(true);
       if (code === undefined) return yield* Effect.fail(new WrongPin());
 
       const now = yield* Clock.currentTimeMillis;
+      const visitor = visitorOf(request);
+      // Only a PIN that was tried is an attempt: a request that brought none is not one.
+      const triedPin = presented.pin !== undefined && presented.pin !== '';
+      if (triedPin && blocked.isBlocked(visitor, now)) {
+        const withoutPin = yield* store.checkAccess(code, { ...presented, pin: undefined }, now);
+        if (withoutPin === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
+        if (withoutPin !== 'granted') return yield* Effect.fail(new TooManyAttempts());
+        return yield* httpEffect;
+      }
+
       const decision = yield* store.checkAccess(code, presented, now);
       if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
       if (decision === 'locked') return yield* Effect.fail(new TooManyAttempts());
       if (decision === 'refused') {
-        // Only a PIN that was tried is an attempt: a request that brought none is not one.
-        if (presented.pin !== undefined && presented.pin !== '') {
-          // NOTE: The binding cannot be read without being counted, so it is asked only here, on a
-          // wrong PIN. A visitor over the limit therefore still gets in with the right PIN: the
-          // poll's own count is what bounds guessing.
-          if (!(yield* limits.wrongPin(visitorOf(request)))) {
-            return yield* Effect.fail(new TooManyAttempts());
-          }
+        if (triedPin && !(yield* limits.wrongPin(visitor))) {
+          blocked.block(visitor, now);
+          return yield* Effect.fail(new TooManyAttempts());
         }
         return yield* Effect.fail(new WrongPin());
       }
       return yield* httpEffect;
     }),
   );
+};
 
 /**
  * The management gate: only the poll's management secret opens it. The PIN is ignored, even the

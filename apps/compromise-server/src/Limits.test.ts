@@ -226,6 +226,36 @@ describe('wrong PINs, per visitor', () => {
     expect((await s.getPoll('0000')).status).toBe(401);
   });
 
+  test('a visitor over the limit is refused the right PIN too, for the rest of the minute', async () => {
+    const s = await setup();
+    for (let i = 0; i < 6; i += 1) await s.getPoll('0000');
+
+    s.time.now += minute - 1;
+    const refused = await s.getPoll('1234');
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ _tag: tooMany });
+    const managed = await s.call('GET', `/api/polls/${s.code}/manage`, {
+      [managementKeyHeader]: s.managementKey,
+      'cf-connecting-ip': '198.51.100.1',
+    });
+    expect(managed.status).toBe(200);
+    const withFakeKey = await s.call('GET', `/api/polls/${s.code}`, {
+      [pinHeader]: '1234',
+      [managementKeyHeader]: 'not-the-key',
+      'cf-connecting-ip': '198.51.100.1',
+    });
+    expect(withFakeKey.status).toBe(429);
+
+    s.time.now += 1;
+    expect((await s.getPoll('1234')).status).toBe(200);
+  });
+
+  test('the PINs of a visitor over the limit are not looked at, so they cannot lock the poll', async () => {
+    const s = await setup();
+    for (let i = 0; i < 40; i += 1) await s.getPoll('0000');
+    expect((await s.getPoll('1234', '198.51.100.2')).status).toBe(200);
+  });
+
   test('right PINs do not use up the visitor’s attempts', async () => {
     const s = await setup();
     for (let i = 0; i < 30; i += 1) expect((await s.getPoll('1234')).status).toBe(200);
