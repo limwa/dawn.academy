@@ -60,6 +60,14 @@ const cellsOf = (rows: ReadonlyArray<Row>): Uint8Array => {
 };
 
 /**
+ * What the player counts for at each of the 288 five-minute cells of their
+ * local day. Index `i` is the cell starting `i * 5` minutes past local
+ * midnight.
+ */
+export const cellAvailability = (rows: ReadonlyArray<Row>): ReadonlyArray<Availability> =>
+  Array.from(cellsOf(rows), (cell) => levels[cell]!);
+
+/**
  * The availability of each of the 288 windows of the player's local day. Index
  * `i` is the window starting at `i * 5` minutes past local midnight. The
  * weakest level across the window's 30 minutes wins.
