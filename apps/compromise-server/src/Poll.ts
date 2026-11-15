@@ -20,16 +20,16 @@ import {
   type ResultsSource,
   type StoredResponse,
 } from './Handlers.ts';
+import { holdsPoll, type ObjectStorage, POLL_ROW_ID, settleOnWake } from './ObjectStorage.ts';
 import { poll, relations, response, rosterEntry } from './schema.ts';
-
-const POLL_ROW_ID = 1;
 
 /** The one pending deletion of a poll: replaced by activity, cancelled with the poll. */
 const EXPIRY_JOB = 'expiry';
 
 /**
- * One object per poll, named after its code. A code nobody created reaches an
- * empty object, which has no poll row and so answers "no such poll".
+ * One object per poll, named after its code. A code nobody created reaches an empty object, which
+ * answers "no such poll" and stores nothing: not a table, not a migration's bookkeeping, not a
+ * timer. The tables are made when a poll is created, and deleting the poll deletes them all.
  *
  * NOTE: The class name is permanent once polls exist.
  */
@@ -41,29 +41,36 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
     const state = yield* Cloudflare.DurableObjectState;
 
     return Effect.gen(function* () {
-      const db = yield* Drizzle.DurableObject({ migrations, relations });
-      // `remove` needs the state and the runtime again, after the instance has been built.
+      // No migrations here: they would make tables in the object of every code anybody tries.
+      const db = yield* Drizzle.DurableObject({ relations });
+      // Storage, the timer and the migrations need the state and the runtime again, after the
+      // instance has been built.
       const runtime = yield* Effect.context<RuntimeContext | Cloudflare.DurableObjectState>();
 
+      const storage: ObjectStorage = {
+        query: (sql) => Effect.sync(() => state.storage.sql.raw.exec(sql).toArray()),
+        deleteAll: state.storage.deleteAll().pipe(Effect.provideContext(runtime)),
+      };
+      /** Makes or completes the tables. Already-applied migrations are skipped. */
+      const migrate = migrations.apply().pipe(Effect.provideContext(runtime), Effect.orDie);
+      /** Whether a poll is stored here. Never makes a table. */
+      const exists = () => holdsPoll(storage);
+
       /**
-       * Deletes everything the poll holds, rows only: the tables and the timer's own bookkeeping stay,
-       * because this runs inside the alarm that is being acknowledged, and `deleteAll()` would drop
-       * the table that acknowledgement writes to. The result is what `remove` leaves: empty tables
-       * and no poll row, which answers "no such poll" and stores nothing. The poll row goes last, so a
-       * run that is cut short is finished by the retry. Nothing here runs without a poll row.
+       * Deletes the object's storage, the timer's own bookkeeping included, then resets the instance.
+       * The reset is what lets it delete that bookkeeping: Alchemy acknowledges the alarm by writing
+       * to its table once this returns, and the reset means it never does. The alarm is not retried.
+       * If the reset never comes, the next wake finds tables and no poll, and empties them.
        */
       const onExpire = yield* Alchemy.makeCallback(
         'expire',
         Effect.fn(function* (_payload: Record<string, never>) {
-          const found = yield* db
-            .select({ id: poll.id })
-            .from(poll)
-            .where(eq(poll.id, POLL_ROW_ID));
-          if (found.length === 0) return;
-          yield* db.delete(response);
-          yield* db.delete(rosterEntry);
-          yield* db.delete(poll);
-        }, Effect.orDie),
+          yield* state.storage.deleteAll();
+          yield* state.storage.deleteAlarm();
+          yield* state.abort('The poll expired and its storage was deleted', {
+            retryAlarm: false,
+          });
+        }),
       );
 
       /**
@@ -77,16 +84,19 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
 
       /** The poll row, or undefined for an object nobody created a poll in. */
       const pollRow = () =>
-        db
-          .select({
-            allianceName: poll.allianceName,
-            pin: poll.pin,
-            closed: poll.closed,
-            slotRules: poll.slotRules,
-          })
-          .from(poll)
-          .where(eq(poll.id, POLL_ROW_ID))
-          .pipe(Effect.map((rows) => rows[0]));
+        Effect.gen(function* () {
+          if (!(yield* exists())) return undefined;
+          const rows = yield* db
+            .select({
+              allianceName: poll.allianceName,
+              pin: poll.pin,
+              closed: poll.closed,
+              slotRules: poll.slotRules,
+            })
+            .from(poll)
+            .where(eq(poll.id, POLL_ROW_ID));
+          return rows[0];
+        });
 
       /** Whether a roster entry has this identifier. */
       const hasEntry = (entryId: string) =>
@@ -163,56 +173,60 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             Effect.map((rows) => rows.filter((row) => row.id !== entryId).map((row) => row.name)),
           );
 
-      // A poll stored before its timer existed has none: it gets one now, 180 days from this wake.
-      // An object with no poll row, which is what a code nobody created reaches, gets nothing.
-      if ((yield* pollRow().pipe(Effect.orDie)) !== undefined) {
+      // An object with no poll is left empty, or emptied of what an older version left in it. A poll
+      // gets the migrations made since it was stored, and, if it was stored before its timer
+      // existed, a timer, 180 days from this wake.
+      if ((yield* settleOnWake(storage)) === 'Poll') {
+        yield* migrate;
         const pending = yield* onExpire.getStatus(EXPIRY_JOB).pipe(Effect.orDie);
         if (pending === undefined) yield* touch(yield* Clock.currentTimeMillis);
       }
 
       return {
         /**
-         * Stores the poll and its roster together, or nothing at all.
+         * Makes the tables, then stores the poll and its roster together, or nothing at all.
          * Resolves to false when this object already holds a poll.
          */
         create: (input: NewPoll, now: number) =>
-          db
-            .transaction((tx) =>
-              Effect.gen(function* () {
-                const inserted = yield* tx
-                  .insert(poll)
-                  .values({
-                    id: POLL_ROW_ID,
-                    allianceName: input.allianceName,
-                    pin: input.pin,
-                    managementKeyHash: input.managementKeyHash,
-                    slotRules: [...input.slotRules],
-                  })
-                  .onConflictDoNothing()
-                  .returning({ id: poll.id });
-                if (inserted.length === 0) return false;
+          migrate.pipe(
+            Effect.andThen(() =>
+              db.transaction((tx) =>
+                Effect.gen(function* () {
+                  const inserted = yield* tx
+                    .insert(poll)
+                    .values({
+                      id: POLL_ROW_ID,
+                      allianceName: input.allianceName,
+                      pin: input.pin,
+                      managementKeyHash: input.managementKeyHash,
+                      slotRules: [...input.slotRules],
+                    })
+                    .onConflictDoNothing()
+                    .returning({ id: poll.id });
+                  if (inserted.length === 0) return false;
 
-                // One row per statement: an object's SQLite allows only 100 bound parameters.
-                yield* Effect.forEach(
-                  input.names,
-                  (name, position) =>
-                    tx.insert(rosterEntry).values({ id: crypto.randomUUID(), name, position }),
-                  { discard: true },
-                );
-                return true;
-              }),
-            )
-            .pipe(
-              Effect.orDie,
-              // The 180 days start at creation, even if nobody ever answers.
-              Effect.tap((created) => (created ? touch(now) : Effect.void)),
+                  // One row per statement: an object's SQLite allows only 100 bound parameters.
+                  yield* Effect.forEach(
+                    input.names,
+                    (name, position) =>
+                      tx.insert(rosterEntry).values({ id: crypto.randomUUID(), name, position }),
+                    { discard: true },
+                  );
+                  return true;
+                }),
+              ),
             ),
+            Effect.orDie,
+            // The 180 days start at creation, even if nobody ever answers.
+            Effect.tap((created) => (created ? touch(now) : Effect.void)),
+          ),
         /**
          * Whether the credentials open this poll. 'missing' when no poll was ever created here, so an
          * empty object answers without storing anything.
          */
         checkAccess: (presented: PresentedCredentials, now: number) =>
           Effect.gen(function* () {
+            if (!(yield* exists())) return 'missing' as const;
             const rows = yield* db
               .select({
                 pin: poll.pin,
@@ -330,6 +344,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           }).pipe(Effect.orDie),
         updateSettings: (settings: { allianceName: string; pin: string }) =>
           Effect.gen(function* () {
+            if (!(yield* exists())) return 'NoSuchPoll' as const;
             const updated = yield* db
               .update(poll)
               .set({ allianceName: settings.allianceName, pin: settings.pin })
@@ -339,6 +354,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           }).pipe(Effect.orDie),
         setClosed: (closed: boolean) =>
           Effect.gen(function* () {
+            if (!(yield* exists())) return 'NoSuchPoll' as const;
             const updated = yield* db
               .update(poll)
               .set({ closed })
@@ -467,12 +483,12 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             return 'Deleted' as const;
           }).pipe(Effect.orDie),
         /**
-         * Deletes the object's storage: the poll, the roster, the responses and the migration
-         * bookkeeping. (The name is `remove` because `delete` is reserved by the RPC proxy.)
+         * Deletes the object's storage: the poll, the roster, the responses, the migration bookkeeping
+         * and the timer's. (The name is `remove` because `delete` is reserved by the RPC proxy.)
          *
-         * This instance stays alive after `deleteAll()` with its tables gone, so the migrations are
-         * applied again straight away. The object is then what a code nobody created reaches: empty
-         * tables and no poll row, which answers "no such poll" and stores nothing.
+         * The object is then what a code nobody created reaches: it stores nothing and answers "no
+         * such poll". This instance stays alive with no tables, which every method checks for before
+         * reading one, and a poll created here again makes them again.
          */
         remove: () =>
           Effect.gen(function* () {
@@ -482,7 +498,6 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             yield* onExpire.cancel(EXPIRY_JOB);
             yield* state.storage.deleteAll();
             yield* state.storage.deleteAlarm();
-            yield* migrations.apply();
             return 'Deleted' as const;
           }).pipe(Effect.provideContext(runtime), Effect.orDie),
       };
