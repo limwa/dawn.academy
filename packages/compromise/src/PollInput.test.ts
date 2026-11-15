@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { validatePollInput, type PollInput } from './PollInput.js';
+import {
+  validatePollInput,
+  validateRosterName,
+  validateSettings,
+  type PollInput,
+} from './PollInput.js';
 
 const valid: PollInput = { allianceName: 'Dawn', roster: 'Ana\nBen', pin: '1234' };
 
@@ -82,5 +87,65 @@ describe('validatePollInput', () => {
     expect(
       problemsOf({ allianceName: '', roster: 'Ana\nAna', pin: '1' }).map((p) => p._tag),
     ).toEqual(['InvalidAllianceName', 'DuplicateNames', 'InvalidPin']);
+  });
+});
+
+describe('validateSettings', () => {
+  test('trims the alliance name and keeps the PIN as typed', () => {
+    expect(validateSettings({ allianceName: '  Dawn  ', pin: '4321' })).toEqual({
+      _tag: 'Valid',
+      value: { allianceName: 'Dawn', pin: '4321' },
+    });
+  });
+
+  test('applies the creation rules to the alliance name and the PIN, and reports both', () => {
+    const result = validateSettings({ allianceName: ' ', pin: '12' });
+    expect(result).toEqual({
+      _tag: 'Invalid',
+      problems: [
+        { _tag: 'InvalidAllianceName', max: 60 },
+        { _tag: 'InvalidPin', min: 4, max: 8 },
+      ],
+    });
+  });
+});
+
+describe('validateRosterName', () => {
+  const others = ['Ana', 'Ben'];
+
+  test('accepts a new name, trimmed', () => {
+    expect(validateRosterName(others, '  Cleo ')).toEqual({ _tag: 'Valid', name: 'Cleo' });
+  });
+
+  test('rejects a blank name', () => {
+    expect(validateRosterName(others, '   ')).toEqual({
+      _tag: 'Invalid',
+      problems: [{ _tag: 'EmptyName' }],
+    });
+  });
+
+  test('rejects an exact duplicate of another name, but not one that differs by case', () => {
+    expect(validateRosterName(others, 'Ana')).toEqual({
+      _tag: 'Invalid',
+      problems: [{ _tag: 'DuplicateNames', names: ['Ana'] }],
+    });
+    expect(validateRosterName(others, 'ana')._tag).toBe('Valid');
+  });
+
+  test('rejects a name over 40 characters', () => {
+    const name = 'x'.repeat(41);
+    expect(validateRosterName(others, name)).toEqual({
+      _tag: 'Invalid',
+      problems: [{ _tag: 'NameTooLong', name, max: 40 }],
+    });
+  });
+
+  test('rejects a name that would make a 101st', () => {
+    const full = Array.from({ length: 100 }, (_, index) => `Player ${index}`);
+    expect(validateRosterName(full, 'One more')).toEqual({
+      _tag: 'Invalid',
+      problems: [{ _tag: 'TooManyNames', count: 101, max: 100 }],
+    });
+    expect(validateRosterName(full.slice(1), 'One more')._tag).toBe('Valid');
   });
 });
