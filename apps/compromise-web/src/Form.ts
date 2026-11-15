@@ -10,6 +10,7 @@ import { localMinutesOf } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Option, Schema } from 'effect';
 import { defineTaggedUnion } from 'foldkit/schema';
+import { modifyFields } from 'foldkit/struct';
 
 import { minutesOfInput } from './TimeField';
 
@@ -52,15 +53,11 @@ export const blankForm = (timeZone: string, now: number): Form => ({
 });
 
 /** The rows stay where they were on the clock. Only the zone follows the device. */
-export const formFromStored = (
-  stored: ResponseBody,
-  deviceTimeZone: string,
-  now: number,
-): Form => ({
-  ...blankForm(deviceTimeZone, now),
-  rows: stored.rows,
-  maybeStoredTimeZone: Option.some(stored.timeZone),
-});
+export const formFromStored = (stored: ResponseBody, deviceTimeZone: string, now: number): Form =>
+  modifyFields(blankForm(deviceTimeZone, now), {
+    rows: () => stored.rows,
+    maybeStoredTimeZone: () => Option.some(stored.timeZone),
+  });
 
 /** The earlier zone, when the zone to save now is a different one. */
 export const changedFrom = (form: Form): Option.Option<string> =>

@@ -7,6 +7,7 @@ import {
 import { Array, Option, Schema } from 'effect';
 import type { Html, HtmlBuilder } from 'foldkit/html';
 import { defineMessageUnion } from 'foldkit/message';
+import { modifyFields } from 'foldkit/struct';
 
 import type { Messages } from './Catalogue';
 import { fieldStyle, problemView } from './Shared';
@@ -66,9 +67,11 @@ const asKind = (rule: SlotRuleInput, kind: RuleKind): SlotRuleInput =>
 const asSlot = (rule: SlotRuleInput, field: 'from' | 'to' | 'time', slot: number): SlotRuleInput =>
   field === 'time'
     ? rule._tag === 'Note'
-      ? { ...rule, time: slot }
+      ? modifyFields(rule, { time: () => slot })
       : rule
-    : { ...rule, [field]: slot };
+    : field === 'from'
+      ? modifyFields(rule, { from: () => slot })
+      : modifyFields(rule, { to: () => slot });
 
 const setSlot =
   (field: 'from' | 'to' | 'time') =>

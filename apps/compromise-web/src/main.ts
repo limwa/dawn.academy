@@ -787,12 +787,12 @@ const onResponding = (model: Model, f: (form: Form) => Form): Model =>
     }),
   );
 
-/** An edit takes back any "not confirmed" or "could not save" note. */
-const edited = (form: Form, changes: { rows?: Form['rows'] }): Form => ({
-  ...form,
-  ...changes,
-  submission: Submission.Idle(),
-});
+const setSubmission = (form: Form, submission: Submission): Form =>
+  modifyFields(form, { submission: () => submission });
+
+/** An edit of the rows takes back any "not confirmed" or "could not save" note. */
+const withRows = (form: Form, rows: Form['rows']): Form =>
+  modifyFields(form, { rows: () => rows, submission: () => Submission.Idle() });
 
 const editRow = (
   model: Model,
@@ -801,9 +801,7 @@ const editRow = (
 ): Model =>
   onResponding(model, (form) => {
     const row = form.rows[index];
-    return row === undefined
-      ? form
-      : edited(form, { rows: updateRow(form.rows, index, change(row)) });
+    return row === undefined ? form : withRows(form, updateRow(form.rows, index, change(row)));
   });
 
 const editTime = (model: Model, index: number, value: string, field: 'from' | 'to'): Model =>
@@ -814,7 +812,16 @@ const editTime = (model: Model, index: number, value: string, field: 'from' | 't
         const row = form.rows[index];
         return row === undefined
           ? form
-          : edited(form, { rows: updateRow(form.rows, index, { ...row, [field]: time }) });
+          : withRows(
+              form,
+              updateRow(
+                form.rows,
+                index,
+                field === 'from'
+                  ? modifyFields(row, { from: () => time })
+                  : modifyFields(row, { to: () => time }),
+              ),
+            );
       },
     }),
   );
@@ -830,7 +837,11 @@ const freshLookup = (
   },
 ): Lookup =>
   Lookup.Found({
-    ...poll,
+    allianceName: poll.allianceName,
+    roster: poll.roster,
+    responseCount: poll.responseCount,
+    closed: poll.closed,
+    slotRules: poll.slotRules,
     pin,
     search: '',
     step: Step.Picking({ saved: false }),
@@ -1011,16 +1022,16 @@ export const update = (model: Model, message: Message) =>
         const row = suggestRow(form.rows);
         return row === null || form.rows.length >= MAX_ROWS
           ? form
-          : edited(form, { rows: addRow(form.rows, row) });
+          : withRows(form, addRow(form.rows, row));
       }),
     }),
     ChangedRowFrom: ({ index, value }) => ({ model: editTime(model, index, value, 'from') }),
     ChangedRowTo: ({ index, value }) => ({ model: editTime(model, index, value, 'to') }),
     ChangedRowLevel: ({ index, level }) => ({
-      model: editRow(model, index, (row) => ({ ...row, level })),
+      model: editRow(model, index, (row) => modifyFields(row, { level: () => level })),
     }),
     ClickedRemoveRow: ({ index }) => ({
-      model: onResponding(model, (form) => edited(form, { rows: removeRow(form.rows, index) })),
+      model: onResponding(model, (form) => withRows(form, removeRow(form.rows, index))),
     }),
     ClickedToggleUtc: () => ({
       model: onResponding(model, (form) => modifyFields(form, { showUtc: (shown) => !shown })),
@@ -1029,15 +1040,20 @@ export const update = (model: Model, message: Message) =>
       model: onResponding(model, (form) =>
         value === form.timeZone || !isTimeZone(value)
           ? form
-          : { ...form, timeZone: value, confirmed: false, submission: Submission.Idle() },
+          : modifyFields(form, {
+              timeZone: () => value,
+              confirmed: () => false,
+              submission: () => Submission.Idle(),
+            }),
       ),
     }),
     ClickedConfirmTimeZone: () => ({
-      model: onResponding(model, (form) => ({
-        ...form,
-        confirmed: !form.confirmed,
-        submission: Submission.Idle(),
-      })),
+      model: onResponding(model, (form) =>
+        modifyFields(form, {
+          confirmed: (confirmed) => !confirmed,
+          submission: () => Submission.Idle(),
+        }),
+      ),
     }),
     SubmittedResponse: () =>
       withFound(model, (code, found) =>
@@ -1053,17 +1069,15 @@ export const update = (model: Model, message: Message) =>
             }
             if (!form.confirmed) {
               return {
-                model: onResponding(model, (current) => ({
-                  ...current,
-                  submission: Submission.Unconfirmed(),
-                })),
+                model: onResponding(model, (current) =>
+                  setSubmission(current, Submission.Unconfirmed()),
+                ),
               };
             }
             return {
-              model: onResponding(model, (current) => ({
-                ...current,
-                submission: Submission.Submitting(),
-              })),
+              model: onResponding(model, (current) =>
+                setSubmission(current, Submission.Submitting()),
+              ),
               commands: [
                 SubmitResponse({
                   code,
@@ -1105,7 +1119,7 @@ export const update = (model: Model, message: Message) =>
         commands: [FetchPlayerResults({ code, pin: found.pin })],
       })),
     FailedSubmitResponse: () => ({
-      model: onResponding(model, (form) => ({ ...form, submission: Submission.Failed() })),
+      model: onResponding(model, (form) => setSubmission(form, Submission.Failed())),
     }),
     SucceededFetchResults: ({ results, deviceTimeZone: zone, deviceOffset }) => ({
       model: onResults(model, () =>
@@ -1187,7 +1201,7 @@ export const update = (model: Model, message: Message) =>
           const manageUpdate = Manage.update(page.manage, manageMessage);
           return {
             model: modifyFields(model, {
-              page: () => Page.Manage({ ...page, manage: manageUpdate.model }),
+              page: () => modifyFields(page, { manage: () => manageUpdate.model }),
             }),
             commands: [
               ...Command.mapMessages(manageUpdate.commands, (lifted) =>
