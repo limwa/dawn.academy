@@ -1,6 +1,7 @@
 import * as Cloudflare from '@alchemy.run/cloudflare';
 import * as Drizzle from '@alchemy.run/drizzle/Cloudflare';
 import { validateRosterName } from '@dawn.academy/compromise/PollInput';
+import { stampRules, type SlotRule, type SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import * as Alchemy from 'alchemy';
 import type { RuntimeContext } from 'alchemy/RuntimeContext';
 import { asc, eq } from 'drizzle-orm';
@@ -81,6 +82,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             allianceName: poll.allianceName,
             pin: poll.pin,
             closed: poll.closed,
+            slotRules: poll.slotRules,
           })
           .from(poll)
           .where(eq(poll.id, POLL_ROW_ID))
@@ -103,7 +105,10 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
 
       /** The poll as the poll creator reads it, or null when no poll was created here. */
       /** The roster in order and every response without its times. */
-      const readResultsSource = (allianceName: string) =>
+      const readResultsSource = (found: {
+        allianceName: string;
+        slotRules: ReadonlyArray<SlotRule>;
+      }) =>
         Effect.gen(function* () {
           const roster = yield* db
             .select({ id: rosterEntry.id, name: rosterEntry.name })
@@ -116,7 +121,12 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
               timeZone: response.timeZone,
             })
             .from(response);
-          const source: ResultsSource = { allianceName, roster, responses };
+          const source: ResultsSource = {
+            allianceName: found.allianceName,
+            roster,
+            responses,
+            slotRules: found.slotRules,
+          };
           return source;
         });
 
@@ -129,15 +139,18 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             .select({ id: rosterEntry.id, name: rosterEntry.name })
             .from(rosterEntry)
             .orderBy(asc(rosterEntry.position));
-          const responded = new Set(
-            (yield* db.select({ id: response.rosterEntryId }).from(response)).map(({ id }) => id),
-          );
+          const responses = yield* db
+            .select({ id: response.rosterEntryId, lastChangedAt: response.lastChangedAt })
+            .from(response);
+          const responded = new Set(responses.map(({ id }) => id));
           return {
             allianceName: found.allianceName,
             pin: found.pin,
             closed: found.closed,
             roster: roster.map((entry) => ({ ...entry, responded: responded.has(entry.id) })),
             responseCount: responded.size,
+            slotRules: found.slotRules,
+            lastChangedTimes: responses.map(({ lastChangedAt }) => lastChangedAt),
           };
         });
 
@@ -173,6 +186,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
                     allianceName: input.allianceName,
                     pin: input.pin,
                     managementKeyHash: input.managementKeyHash,
+                    slotRules: [...input.slotRules],
                   })
                   .onConflictDoNothing()
                   .returning({ id: poll.id });
@@ -222,7 +236,8 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           readManaged().pipe(
             Effect.map((managed) => {
               if (managed === null) return null;
-              const { pin: _pin, ...visible } = managed;
+              // The PIN and the times of the responses are the poll creator's.
+              const { pin: _pin, lastChangedTimes: _times, ...visible } = managed;
               return visible;
             }),
             Effect.orDie,
@@ -234,7 +249,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
         getResultsInput: () =>
           Effect.gen(function* () {
             const found = yield* pollRow();
-            return found === undefined ? null : yield* readResultsSource(found.allianceName);
+            return found === undefined ? null : yield* readResultsSource(found);
           }).pipe(Effect.orDie),
         /**
          * The same for players: only while the poll is closed. An open poll answers 'Open' and no
@@ -245,7 +260,7 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             const found = yield* pollRow();
             if (found === undefined) return null;
             if (!found.closed) return 'Open' as const;
-            return yield* readResultsSource(found.allianceName);
+            return yield* readResultsSource(found);
           }).pipe(Effect.orDie),
         /** Resolves to the stored response, or to null in it while the name has none. */
         getResponse: (entryId: string) =>
@@ -325,6 +340,31 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
               .returning({ id: poll.id });
             return updated.length === 0 ? ('NoSuchPoll' as const) : ('Saved' as const);
           }).pipe(Effect.orDie),
+        /**
+         * Replaces the rules. Reading the stored rules, stamping and writing are one transaction, so
+         * two edits cannot both stamp from the same stored list.
+         */
+        updateSlotRules: (rules: ReadonlyArray<SlotRuleInput>, now: number) =>
+          db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const found = yield* pollRow();
+                if (found === undefined) return 'NoSuchPoll' as const;
+                const stored: ReadonlyArray<SlotRule> = stampRules(found.slotRules, rules, now);
+                yield* tx
+                  .update(poll)
+                  .set({ slotRules: [...stored] })
+                  .where(eq(poll.id, POLL_ROW_ID));
+                const changed = yield* tx
+                  .select({ lastChangedAt: response.lastChangedAt })
+                  .from(response);
+                return {
+                  rules: stored,
+                  lastChangedTimes: changed.map(({ lastChangedAt }) => lastChangedAt),
+                };
+              }),
+            )
+            .pipe(Effect.orDie),
         /** Adds a name at the end of the roster, if the roster rules allow it. */
         addName: (name: string) =>
           db

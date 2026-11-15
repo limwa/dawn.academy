@@ -4,6 +4,7 @@ import type {
   GroupMember,
   PairSummary,
   PairView,
+  ScheduleNote,
   Selected,
   SlotRange,
 } from '@dawn.academy/compromise/Results';
@@ -123,8 +124,31 @@ const huntCard = <Message>(
   );
 };
 
-const flags = <Message>(option: PairSummary, t: Messages, h: HtmlBuilder<Message>): Html => {
+/** The slot note of a schedule, as a line that says which hunt it is about. */
+const noteLine = (
+  hunt: 1 | 2,
+  note: ScheduleNote | null,
+  offset: number,
+  t: Messages,
+): ReadonlyArray<string> =>
+  note === null
+    ? []
+    : [
+        t.huntNote(
+          t.huntName(hunt),
+          (note.direction === 'earlier' ? t.noteEarlier : t.noteLater)(slotTime(note.time, offset)),
+        ),
+      ];
+
+const flags = <Message>(
+  option: PairSummary,
+  offset: number,
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html => {
   const notes = [
+    ...noteLine(1, option.notes.bt1, offset, t),
+    ...noteLine(2, option.notes.bt2, offset, t),
     ...(option.addsNobody.bt1 ? [t.addsNobody(t.huntName(1))] : []),
     ...(option.addsNobody.bt2 ? [t.addsNobody(t.huntName(2))] : []),
   ];
@@ -455,7 +479,13 @@ const loadedView = <Message>(
   if (selection === null || option === undefined) {
     return h.div(
       [h.Class('flex flex-col gap-4')],
-      [header, h.p([], [t.noResultYet]), responded, ...noResponse],
+      [
+        header,
+        // With every slot disabled there is no schedule to select, though players did respond.
+        h.p([], [results.responseCount === 0 ? t.noResultYet : t.noValidPair]),
+        responded,
+        ...noResponse,
+      ],
     );
   }
 
@@ -502,7 +532,7 @@ const loadedView = <Message>(
           ...validUntil,
         ],
       ),
-      flags(option, t, h),
+      flags(option, offset, t, h),
       h.section(
         [h.Class('flex flex-col gap-2')],
         [

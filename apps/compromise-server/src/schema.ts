@@ -1,4 +1,5 @@
 import type { Rows } from '@dawn.academy/compromise/Availability';
+import type { SlotRule } from '@dawn.academy/compromise/SlotRules';
 import { defineRelations } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -24,6 +25,14 @@ export const poll = sqliteTable('poll', {
    * times, never who sent them.
    */
   pinGuard: text('pin_guard', { mode: 'json' }).$type<PinGuard>().notNull().default(freshGuard),
+  /**
+   * The slot rules in the order the poll creator listed them, each with the time it was added.
+   * Older objects take the empty list.
+   */
+  slotRules: text('slot_rules', { mode: 'json' })
+    .$type<ReadonlyArray<SlotRule>>()
+    .notNull()
+    .default([]),
 });
 
 /** One row per roster name. The id is generated once and never reused. */

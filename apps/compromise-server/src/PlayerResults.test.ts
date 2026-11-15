@@ -241,3 +241,53 @@ describe('the contract', () => {
     expect(names).toContain('counts');
   });
 });
+
+describe('results for players and slot rules', () => {
+  const rulesPath = (code: string) => `/api/polls/${code}/manage/slot-rules`;
+  type Shown = {
+    selection: {
+      disabled: number[];
+      options: Array<{ bt1: number; bt2: number; notes: { bt1: unknown; bt2: unknown } }>;
+    };
+  };
+
+  test('mark the disabled slots, as the poll creator’s results do', async () => {
+    const { results, pin, key, call, code, setClosed } = await setup();
+    await setClosed(true);
+    const saved = await call('PUT', rulesPath(code), key, {
+      slotRules: [{ _tag: 'Disable', from: 120, to: 123 }],
+    });
+    expect(saved.status).toBe(200);
+    const shown = (await (await results(pin)).json()) as Shown;
+    expect(shown.selection.disabled).toEqual([120, 121, 122, 123]);
+  });
+
+  test('never select a disabled slot', async () => {
+    const { results, pin, key, call, code, setClosed } = await setup();
+    await setClosed(true);
+    const before = (await (await results(pin)).json()) as Shown;
+    const best = before.selection.options[0]!;
+    await call('PUT', rulesPath(code), key, {
+      slotRules: [{ _tag: 'Disable', from: best.bt1, to: best.bt1 }],
+    });
+    const after = (await (await results(pin)).json()) as Shown;
+    for (const option of after.selection.options) {
+      expect(option.bt1).not.toBe(best.bt1);
+      expect(option.bt2).not.toBe(best.bt1);
+    }
+  });
+
+  test('carry the note of a selected schedule', async () => {
+    const { results, pin, key, call, code, setClosed } = await setup();
+    await setClosed(true);
+    const before = (await (await results(pin)).json()) as Shown;
+    const best = before.selection.options[0]!;
+    // A time outside the single slot the note covers.
+    const time = (best.bt1 + 12) % 288;
+    await call('PUT', rulesPath(code), key, {
+      slotRules: [{ _tag: 'Note', from: best.bt1, to: best.bt1, direction: 'earlier', time }],
+    });
+    const after = (await (await results(pin)).json()) as Shown;
+    expect(after.selection.options[0]!.notes.bt1).toEqual({ direction: 'earlier', time });
+  });
+});

@@ -10,7 +10,13 @@ const roster = [
 ] as const;
 
 const poll = (closed: boolean) =>
-  Message.SucceededFetchPoll({ allianceName: 'Dawn', roster, responseCount: 1, closed });
+  Message.SucceededFetchPoll({
+    allianceName: 'Dawn',
+    roster,
+    responseCount: 1,
+    closed,
+    slotRules: [],
+  });
 
 const loaded = Message.SucceededFetchPlayerResults({
   results: samplePlayerResults,

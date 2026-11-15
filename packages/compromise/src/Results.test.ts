@@ -9,11 +9,11 @@ import {
   type PlayerResults,
   type ResultsInput,
 } from './Results.js';
+import type { SlotRuleInput } from './SlotRules.js';
 
 /** The slot index of an `HH:MM` UTC start time. */
 const slot = (time: Time): number => parseTime(time) / 5;
 
-const noneDisabled: ReadonlySet<number> = new Set();
 const summer = new Date('2026-07-01T09:30:00Z');
 const winter = new Date('2026-02-01T09:30:00Z');
 
@@ -35,7 +35,7 @@ const input = (
 ): ResultsInput => ({
   roster: names.map(entry),
   responses,
-  disabled: noneDisabled,
+  rules: [],
   now: summer,
   ...overrides,
 });
@@ -188,8 +188,8 @@ describe('computeResults and disabled slots', () => {
   it('never selects a disabled slot, and sends the disabled slots to the chart', () => {
     const responses = [freeResponse('Ana', '10:00', '12:00')];
     const free = computeResults(input(['Ana'], responses)).selection!.options[0]!;
-    const disabled = new Set([free.bt1]);
-    const { selection } = computeResults(input(['Ana'], responses, { disabled }));
+    const rules: ReadonlyArray<SlotRuleInput> = [{ _tag: 'Disable', from: free.bt1, to: free.bt1 }];
+    const { selection } = computeResults(input(['Ana'], responses, { rules }));
     for (const option of selection!.options) {
       expect(option.bt1).not.toBe(free.bt1);
       expect(option.bt2).not.toBe(free.bt1);
@@ -198,9 +198,11 @@ describe('computeResults and disabled slots', () => {
   });
 
   it('has no selection when no valid pair is left', () => {
-    const all = new Set(Array.from({ length: SLOTS_PER_DAY }, (_, i) => i));
+    const rules: ReadonlyArray<SlotRuleInput> = [
+      { _tag: 'Disable', from: 0, to: SLOTS_PER_DAY - 1 },
+    ];
     const results = computeResults(
-      input(['Ana'], [freeResponse('Ana', '10:00', '12:00')], { disabled: all }),
+      input(['Ana'], [freeResponse('Ana', '10:00', '12:00')], { rules }),
     );
     expect(results.selection).toBeNull();
     expect(results.responseCount).toBe(1);
@@ -213,6 +215,52 @@ describe('computeResults is a function of its input', () => {
     const first = computeResults(input(['Ana'], responses));
     const second = computeResults(input(['Ana'], responses));
     expect(second).toEqual(first);
+  });
+});
+
+describe('computeResults and slot notes', () => {
+  const responses = [freeResponse('Ana', '10:00', '12:00'), freeResponse('Ben', '20:00', '22:00')];
+
+  it('shows no note while no rule carries one', () => {
+    const best = computeResults(input(['Ana', 'Ben'], responses)).selection!.options[0]!;
+    expect(best.notes).toEqual({ bt1: null, bt2: null });
+  });
+
+  it('puts the note of a selected schedule’s start with that schedule', () => {
+    const free = computeResults(input(['Ana', 'Ben'], responses)).selection!.options[0]!;
+    const rules: ReadonlyArray<SlotRuleInput> = [
+      { _tag: 'Note', from: free.bt2, to: free.bt2, direction: 'later', time: slot('23:00') },
+    ];
+    const { selection } = computeResults(input(['Ana', 'Ben'], responses, { rules }));
+    const best = selection!.options[0]!;
+    expect(best.bt2).toBe(free.bt2);
+    expect(best.notes).toEqual({ bt1: null, bt2: { direction: 'later', time: slot('23:00') } });
+  });
+
+  it('does not let a note change what is selected', () => {
+    const free = computeResults(input(['Ana', 'Ben'], responses)).selection!;
+    const rules: ReadonlyArray<SlotRuleInput> = [
+      { _tag: 'Note', from: 0, to: 100, direction: 'earlier', time: slot('23:00') },
+    ];
+    const noted = computeResults(input(['Ana', 'Ben'], responses, { rules })).selection!;
+    expect(noted.options.map(({ bt1, bt2, attendance }) => [bt1, bt2, attendance])).toEqual(
+      free.options.map(({ bt1, bt2, attendance }) => [bt1, bt2, attendance]),
+    );
+    expect(noted.disabled).toEqual([]);
+  });
+
+  it('keeps disabled over a note where they overlap, so a disabled slot is never selected', () => {
+    const free = computeResults(input(['Ana', 'Ben'], responses)).selection!.options[0]!;
+    const rules: ReadonlyArray<SlotRuleInput> = [
+      { _tag: 'Note', from: free.bt1, to: free.bt1, direction: 'earlier', time: slot('23:00') },
+      { _tag: 'Disable', from: free.bt1, to: free.bt1 },
+    ];
+    const { selection } = computeResults(input(['Ana', 'Ben'], responses, { rules }));
+    expect(selection!.disabled).toEqual([free.bt1]);
+    for (const option of selection!.options) {
+      expect(option.bt1).not.toBe(free.bt1);
+      expect(option.bt2).not.toBe(free.bt1);
+    }
   });
 });
 
@@ -261,6 +309,7 @@ describe('forPlayers', () => {
       'bt1',
       'bt2',
       'counts',
+      'notes',
       'ties',
     ]);
   });

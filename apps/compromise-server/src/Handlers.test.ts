@@ -10,6 +10,7 @@ import {
 } from '@dawn.academy/compromise/Api';
 import { normalise } from '@dawn.academy/compromise/Availability';
 import { hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
+import type { SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import * as Effect from 'effect/Effect';
 import * as HttpApiTest from 'effect/http-api/HttpApiTest';
 import * as HttpServer from 'effect/http/HttpServer';
@@ -295,6 +296,7 @@ describe('reading the poll to manage it', () => {
         { id: 'id-1', name: 'Ben', responded: true },
       ],
       responseCount: 1,
+      slotRules: [],
     });
   });
 
@@ -710,5 +712,188 @@ describe('deleting the poll', () => {
       client.management.deletePoll({ params: { code: 'zzzzzz' } }).pipe(Effect.flip),
     );
     expect(error).toBeInstanceOf(PollNotFound);
+  });
+});
+
+describe('slot rules', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const note: SlotRuleInput = {
+    _tag: 'Note',
+    from: 216, // 18:00 UTC
+    to: 228, // 19:00 UTC
+    direction: 'later',
+    time: 234, // 19:30 UTC
+  };
+  const disable: SlotRuleInput = { _tag: 'Disable', from: 216, to: 228 };
+  const withRules = { ...payload, slotRules: [note, disable] };
+
+  const respond = (store: PollStore, code: string, entryId: string) =>
+    run(store, (client) =>
+      client.player.submitResponse({
+        params: { code, entryId },
+        payload: { rows: evening, timeZone: 'UTC' },
+      }),
+    );
+
+  const setRules = (store: PollStore, code: string, slotRules: ReadonlyArray<SlotRuleInput>) =>
+    run(store, (client) =>
+      client.management.updateSlotRules({ params: { code }, payload: { slotRules } }),
+    );
+
+  test('a poll is created with rules, each stamped with the time it was added', async () => {
+    const { created, store } = makeStore();
+    const before = Date.now();
+    const { code } = await run(store, (client) => client.polls.createPoll({ payload: withRules }));
+    const stored = created.get(code)?.poll.slotRules ?? [];
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toMatchObject(note);
+    expect(stored.every((rule) => rule.addedAt >= before)).toBe(true);
+  });
+
+  test('a poll created without rules has none', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const poll = await run(store, (client) => client.player.getPoll({ params: { code } }));
+    expect(poll.slotRules).toEqual([]);
+  });
+
+  test('a player reads the rules without the times they were added', async () => {
+    const { store } = makeStore();
+    const { code } = await run(store, (client) => client.polls.createPoll({ payload: withRules }));
+    const poll = await run(store, (client) => client.player.getPoll({ params: { code } }));
+    expect(poll.slotRules).toEqual([note, disable]);
+  });
+
+  test('refuses a note whose time is inside its own range, naming the rule, and stores nothing', async () => {
+    const { created, store } = makeStore();
+    const error = await run(store, (client) =>
+      client.polls
+        .createPoll({
+          payload: { ...payload, slotRules: [disable, { ...note, time: 220 } as SlotRuleInput] },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(InvalidPollInput);
+    expect(error).toMatchObject({ problems: [{ _tag: 'NoteTimeInsideRange', position: 1 }] });
+    expect(created.size).toBe(0);
+  });
+
+  test('refuses a sixteenth rule', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const error = await run(store, (client) =>
+      client.management
+        .updateSlotRules({
+          params: { code },
+          payload: { slotRules: Array.from({ length: 16 }, () => disable) },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toMatchObject({ problems: [{ _tag: 'TooManySlotRules', count: 16, max: 15 }] });
+  });
+
+  test('the poll creator replaces the rules, and the old ones stay when the new ones are refused', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await setRules(store, code, [disable]);
+    const refusedNote = await run(store, (client) =>
+      client.management
+        .updateSlotRules({
+          params: { code },
+          payload: { slotRules: [{ ...note, time: 220 } as SlotRuleInput] },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(refusedNote).toBeInstanceOf(InvalidPollInput);
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed.slotRules.map(({ rule }) => rule._tag)).toEqual(['Disable']);
+  });
+
+  test('a rule left as it was keeps the time it was added, and a changed one gets a new time', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const first = await setRules(store, code, [note, disable]);
+    await settle();
+    const second = await setRules(store, code, [
+      { ...note, direction: 'earlier' } as SlotRuleInput,
+      disable,
+    ]);
+    expect(second.slotRules[1]!.rule.addedAt).toBe(first.slotRules[1]!.rule.addedAt);
+    expect(second.slotRules[0]!.rule.addedAt).toBeGreaterThan(first.slotRules[0]!.rule.addedAt);
+  });
+
+  test('warns, for a note, how many players responded before it existed', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await respond(store, code, 'id-0');
+    await settle();
+    const saved = await setRules(store, code, [note]);
+    expect(saved.slotRules[0]!.answeredBefore).toBe(1);
+    const managed = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(managed.slotRules[0]!.answeredBefore).toBe(1);
+
+    // A player who answers again has seen the note.
+    await settle();
+    await respond(store, code, 'id-0');
+    const again = await run(store, (client) =>
+      client.management.getManagedPoll({ params: { code } }),
+    );
+    expect(again.slotRules[0]!.answeredBefore).toBe(0);
+  });
+
+  test('a code nobody created fails with PollNotFound', async () => {
+    const error = await run(makeStore().store, (client) =>
+      client.management
+        .updateSlotRules({ params: { code: 'zzzzzz' }, payload: { slotRules: [] } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(PollNotFound);
+  });
+
+  test('disabling a slot hides the answers for it without deleting them, and enabling brings them back', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await respond(store, code, 'id-0');
+    const results = () =>
+      run(store, (client) => client.management.getResults({ params: { code } }));
+
+    const open = await results();
+    const best = open.selection!.options[0]!;
+    // Everything in the response's free time, the evening, is ruled out.
+    await setRules(store, code, [{ _tag: 'Disable', from: 216, to: 252 }]);
+    const hidden = await results();
+    expect(hidden.responseCount).toBe(1);
+    // No schedule can use a slot the response is free for, so it counts for nothing.
+    expect(hidden.selection!.options[0]!.attendance).toBe(0);
+    expect(open.selection!.options[0]!.attendance).toBe(1);
+
+    const kept = await run(store, (client) =>
+      client.management.getManagedResponse({ params: { code, entryId: 'id-0' } }),
+    );
+    expect(kept.response).toMatchObject({ rows: evening, timeZone: 'UTC' });
+
+    await setRules(store, code, []);
+    const back = await results();
+    expect(back.selection!.options[0]).toMatchObject({ bt1: best.bt1, bt2: best.bt2 });
+  });
+
+  test('the results mark the disabled slots and carry the note of a selected schedule', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    await respond(store, code, 'id-0');
+    await setRules(store, code, [
+      { _tag: 'Disable', from: 0, to: 10 },
+      { _tag: 'Note', from: 216, to: 252, direction: 'earlier', time: 200 },
+    ]);
+    const { selection } = await run(store, (client) =>
+      client.management.getResults({ params: { code } }),
+    );
+    expect(selection!.disabled).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const best = selection!.options[0]!;
+    expect(best.notes.bt1 ?? best.notes.bt2).toEqual({ direction: 'earlier', time: 200 });
   });
 });

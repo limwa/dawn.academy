@@ -21,7 +21,14 @@ const origin = 'https://compromise.dawn.academy';
 const homeModel: Model = {
   language: 'en',
   origin,
-  page: { _tag: 'Home', allianceName: '', roster: '', pin: '', creation: { _tag: 'Editing' } },
+  page: {
+    _tag: 'Home',
+    allianceName: '',
+    roster: '',
+    pin: '',
+    slotRules: [],
+    creation: { _tag: 'Editing' },
+  },
 };
 
 const pollModel = (search = ''): Model => ({
@@ -42,6 +49,7 @@ const pollModel = (search = ''): Model => ({
       ],
       responseCount: 0,
       closed: false,
+      slotRules: [],
       search,
       pin: '1234',
       step: { _tag: 'Picking', saved: false },
@@ -188,6 +196,7 @@ describe('PIN prompt', () => {
       Command.resolve(
         FetchPoll,
         Message.SucceededFetchPoll({
+          slotRules: [],
           allianceName: 'Dawn',
           roster: [{ id: 'a', name: 'Ana', responded: false }],
           responseCount: 0,

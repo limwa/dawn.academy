@@ -31,6 +31,7 @@ const pollModel = (step: object = { _tag: 'Picking', saved: false }, search = ''
       roster,
       responseCount: 1,
       closed: false,
+      slotRules: [],
       search,
       pin: '1234',
       step,
@@ -367,6 +368,7 @@ describe('submitting', () => {
       Command.resolve(
         FetchPoll,
         Message.SucceededFetchPoll({
+          slotRules: [],
           allianceName: 'Dawn',
           roster: [
             { id: 'a', name: 'Ana', responded: true },
@@ -424,6 +426,7 @@ describe('refreshing the roster', () => {
       given(pollModel({ _tag: 'Picking', saved: false }, 'An')),
       message(
         Message.SucceededFetchPoll({
+          slotRules: [],
           allianceName: 'Dawn',
           roster,
           responseCount: 1,

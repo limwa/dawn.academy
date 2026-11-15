@@ -40,6 +40,7 @@ describe('migrations', () => {
         management_key_hash: '',
         closed: 0,
         pin_guard: noWrongPins,
+        slot_rules: '[]',
       },
     ]);
     expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 0 });
@@ -163,6 +164,43 @@ describe('wrong-PIN guard', () => {
       'utf8',
     );
     expect(sql).toMatch(/^ALTER TABLE `poll` ADD `pin_guard`/);
+    expect(sql).not.toMatch(/DROP TABLE|RENAME TO/i);
+  });
+});
+
+describe('slot rules', () => {
+  const withoutRules = migrations.filter((folder) => !folder.endsWith('_add_slot_rules'));
+
+  test('a poll, its roster and its responses stored before slot rules existed survive, with no rules', () => {
+    const database = new DatabaseSync(':memory:');
+    database.exec('PRAGMA foreign_keys = ON');
+    for (const name of withoutRules) apply(database, name);
+    database.exec("INSERT INTO poll (id, alliance_name, pin) VALUES (1, 'Dawn', '1234')");
+    database.exec("INSERT INTO roster_entry (id, name, position) VALUES ('a', 'Ana', 0)");
+    database.exec(
+      `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
+       VALUES ('a', '[]', 'UTC', 1, 2)`,
+    );
+    for (const name of migrations.filter((folder) => !withoutRules.includes(folder))) {
+      apply(database, name);
+    }
+
+    expect(database.prepare('SELECT slot_rules FROM poll').all()).toEqual([{ slot_rules: '[]' }]);
+    // Adding a column must not rebuild a table: that would drop the responses with the roster.
+    expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 1 });
+    expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 1 });
+  });
+
+  test('the rules are one column added to the poll, never a table rebuilt', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDirectory,
+        migrations.find((name) => name.endsWith('_add_slot_rules'))!,
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toMatch(/^ALTER TABLE `poll` ADD `slot_rules`/);
     expect(sql).not.toMatch(/DROP TABLE|RENAME TO/i);
   });
 });

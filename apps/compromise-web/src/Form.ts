@@ -6,6 +6,7 @@ import {
   SLOT_MINUTES,
   type Time,
 } from '@dawn.academy/compromise/Availability';
+import { localMinutesOf } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Option, Schema } from 'effect';
 import { defineTaggedUnion } from 'foldkit/schema';
@@ -72,6 +73,15 @@ export const displayTime = (form: Form, time: Time): Time =>
 /** Minutes since local midnight, as the screen shows them. */
 export const displayMinutes = (form: Form, minutes: number): Time =>
   formatTime(minutes - (form.showUtc ? offset(form) : 0));
+
+/**
+ * The time of a slot note as the screen shows it: a note's time is fixed in UTC, so on the player's
+ * own clock it moves with their clocks, and with the UTC toggle it is the UTC time.
+ */
+export const noteTime = (form: Form, slot: number): Time =>
+  form.showUtc
+    ? formatTime(slot * SLOT_MINUTES)
+    : formatTime(localMinutesOf(slot, form.timeZone, new Date(form.now)));
 
 /**
  * What a time input reports, as a time of the local clock to five minutes. Nothing when the

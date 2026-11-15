@@ -16,6 +16,7 @@ import {
 } from './main';
 import { FetchManagedPoll, Message as ManageMessage } from './Manage';
 import { resultsModel, sampleResults } from './results.fixture';
+import { Message as SlotRulesEditorMessage } from './SlotRulesEditor';
 
 const homeModel: Model = {
   language: 'en',
@@ -25,6 +26,7 @@ const homeModel: Model = {
     allianceName: '',
     roster: '',
     pin: '',
+    slotRules: [],
     creation: { _tag: 'Editing' },
   },
 };
@@ -80,6 +82,50 @@ describe('creating a poll', () => {
               { _tag: 'InvalidPin', min: 4, max: 8 },
             ],
           },
+        });
+      }),
+    );
+  });
+
+  test('rules added at creation are sent with the poll', () => {
+    story(
+      update,
+      given(homeModel),
+      ...fillIn,
+      message(Message.GotSlotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
+      message(Message.SubmittedCreatePoll()),
+      Command.resolve(
+        CreatePoll({
+          allianceName: 'Dawn',
+          roster: 'Ana\nBen',
+          pin: '1234',
+          slotRules: [{ _tag: 'Disable', from: 216, to: 216 }],
+        }),
+        Message.SucceededCreatePoll({ code: 'abc234', managementKey: 'secret' }),
+      ),
+    );
+  });
+
+  test('a note whose time is inside its range is rejected in the browser, naming the rule', () => {
+    story(
+      update,
+      given({
+        ...homeModel,
+        page: {
+          _tag: 'Home',
+          allianceName: '',
+          roster: '',
+          pin: '',
+          slotRules: [{ _tag: 'Note', from: 216, to: 228, direction: 'later', time: 220 }],
+          creation: { _tag: 'Editing' },
+        },
+      } satisfies Model),
+      ...fillIn,
+      message(Message.SubmittedCreatePoll()),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          creation: { _tag: 'Rejected', problems: [{ _tag: 'NoteTimeInsideRange', position: 0 }] },
         });
       }),
     );
@@ -163,6 +209,7 @@ describe('creating a poll', () => {
 });
 
 const found = Message.SucceededFetchPoll({
+  slotRules: [],
   allianceName: 'Dawn',
   roster: [{ id: 'a', name: 'Ana', responded: false }],
   responseCount: 0,

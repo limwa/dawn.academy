@@ -69,6 +69,7 @@ export default class Server extends Cloudflare.Worker<Server>()(
           getManaged: (code, now) => polls.getByName(code).getManaged(now),
           updateSettings: (code, settings) => polls.getByName(code).updateSettings(settings),
           setClosed: (code, closed) => polls.getByName(code).setClosed(closed),
+          updateSlotRules: (code, rules, now) => polls.getByName(code).updateSlotRules(rules, now),
           addName: (code, name) => polls.getByName(code).addName(name),
           renameName: (code, entryId, name) => polls.getByName(code).renameName(entryId, name),
           removeName: (code, entryId) => polls.getByName(code).removeName(entryId),

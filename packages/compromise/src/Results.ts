@@ -11,6 +11,13 @@ import {
   slotCounts,
   tieRuns,
 } from './Selection.js';
+import {
+  disabledSlots,
+  NoteDirection,
+  type SlotRuleInput,
+  resolveSlotRules,
+  type SlotRuling,
+} from './SlotRules.js';
 import { nextClockChange, utcSlotAvailability } from './TimeZone.js';
 
 /**
@@ -28,6 +35,10 @@ export type SlotRange = typeof SlotRange.Type;
 /** A player counted at a hunt, with the level they count at there. */
 export const GroupMember = Schema.Struct({ name: Schema.String, level: Level });
 export type GroupMember = typeof GroupMember.Type;
+
+/** A slot note on a selected schedule: on some days the hunt starts earlier or later, at `time` (a UTC slot index). */
+export const ScheduleNote = Schema.Struct({ direction: NoteDirection, time: Schema.Number });
+export type ScheduleNote = typeof ScheduleNote.Type;
 
 /**
  * One pair of schedules, with every number about it and nothing that names a player. A view for
@@ -58,6 +69,11 @@ export const PairSummary = Schema.Struct({
    * can be the one, as BT1 is only the earlier one.
    */
   addsNobody: Schema.Struct({ bt1: Schema.Boolean, bt2: Schema.Boolean }),
+  /** The slot note of each schedule's start, or `null` when its slot has none. */
+  notes: Schema.Struct({
+    bt1: Schema.NullOr(ScheduleNote),
+    bt2: Schema.NullOr(ScheduleNote),
+  }),
 });
 export type PairSummary = typeof PairSummary.Type;
 
@@ -138,7 +154,7 @@ export const forPlayers = (results: Results): PlayerResults => ({
       : {
           ...results.selection,
           options: results.selection.options.map(
-            ({ bt1, bt2, attendance, always, belowBest, ties, counts, addsNobody }) => ({
+            ({ bt1, bt2, attendance, always, belowBest, ties, counts, addsNobody, notes }) => ({
               bt1,
               bt2,
               attendance,
@@ -147,6 +163,7 @@ export const forPlayers = (results: Results): PlayerResults => ({
               ties,
               counts,
               addsNobody,
+              notes,
             }),
           ),
         },
@@ -164,15 +181,19 @@ export interface ResultsInput {
   readonly roster: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** At most one per roster entry. An entry nobody on the roster has is ignored. */
   readonly responses: ReadonlyArray<ResultsResponse>;
-  /** The slots no schedule can use (slot rules). */
-  readonly disabled: ReadonlySet<number>;
+  /** The poll's slot rules: they say which slots no schedule can use, and which carry a note. */
+  readonly rules: ReadonlyArray<SlotRuleInput>;
   /** Results are for the UTC day of this instant. */
   readonly now: Date;
 }
 
+const noteOf = (ruling: SlotRuling | undefined): ScheduleNote | null =>
+  ruling?._tag === 'Note' ? { direction: ruling.direction, time: ruling.time } : null;
+
 const viewOf = (
   responders: ReadonlyArray<Responder>,
   disabled: ReadonlySet<number>,
+  resolved: ReadonlyArray<SlotRuling | undefined>,
   names: ReadonlyMap<string, string>,
   pair: RankedPair,
   belowBest: number,
@@ -195,6 +216,7 @@ const viewOf = (
       neither: groups.neither.length,
     },
     addsNobody: groups.addsNobody,
+    notes: { bt1: noteOf(resolved[pair.bt1]), bt2: noteOf(resolved[pair.bt2]) },
     groups: {
       bt1Only: named(groups.bt1Only),
       bt2Only: named(groups.bt2Only),
@@ -212,7 +234,9 @@ const viewOf = (
  * Only players who responded take part; a roster name without a response counts for nothing and
  * is listed apart.
  */
-export const computeResults = ({ roster, responses, disabled, now }: ResultsInput): Results => {
+export const computeResults = ({ roster, responses, rules, now }: ResultsInput): Results => {
+  const disabled = disabledSlots(rules);
+  const resolved = resolveSlotRules(rules);
   const names = new Map(roster.map(({ id, name }) => [id, name]));
   const responded = responses.filter(({ entryId }) => names.has(entryId));
   const respondedIds = new Set(responded.map(({ entryId }) => entryId));
@@ -228,9 +252,9 @@ export const computeResults = ({ roster, responses, disabled, now }: ResultsInpu
     best === undefined
       ? []
       : [
-          viewOf(responders, disabled, names, best, 0),
+          viewOf(responders, disabled, resolved, names, best, 0),
           ...alternatives(ranked).map((option) =>
-            viewOf(responders, disabled, names, option, option.belowBest),
+            viewOf(responders, disabled, resolved, names, option, option.belowBest),
           ),
         ];
 
