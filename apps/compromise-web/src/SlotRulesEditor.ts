@@ -16,6 +16,7 @@ import { defineMessageUnion } from 'foldkit/message';
 
 import type { Messages } from './Catalogue';
 import { fieldStyle, problemView } from './Shared';
+import { timeField } from './TimeField';
 
 /**
  * The editor of a list of slot rules, shared by the creation screen and the management page. It
@@ -99,29 +100,6 @@ export const update = (
     ChangedRuleNoteTime: ({ index, value }) => setSlot('time')(rules, index, value),
   });
 
-const timeInput = <M>(
-  id: string,
-  label: string,
-  value: number,
-  onChange: (value: string) => M,
-  h: HtmlBuilder<M>,
-): Html =>
-  h.div(
-    [h.Class('flex flex-col gap-1')],
-    [
-      h.label([h.For(id), h.Class('text-sm')], [label]),
-      h.input([
-        h.Id(id),
-        h.Type('time'),
-        h.Step('300'),
-        h.Dir('ltr'),
-        h.Class('border p-2'),
-        h.Value(inputOfSlot(value)),
-        h.OnChange(onChange),
-      ]),
-    ],
-  );
-
 const kindLabel = (kind: RuleKind, t: Messages): string =>
   kind === 'disable'
     ? t.slotRuleKindDisable
@@ -184,18 +162,24 @@ const ruleView = <M>(
       h.div(
         [h.Class('flex flex-wrap gap-3')],
         [
-          timeInput(
-            id('from'),
-            t.slotRuleFrom(position),
-            rule.from,
-            (value) => toMessage(Message.ChangedRuleFrom({ index, value })),
+          timeField(
+            {
+              id: id('from'),
+              label: t.slotRuleFrom(position),
+              value: inputOfSlot(rule.from),
+              onChange: (value) => toMessage(Message.ChangedRuleFrom({ index, value })),
+            },
+            t,
             h,
           ),
-          timeInput(
-            id('to'),
-            t.slotRuleTo(position),
-            rule.to,
-            (value) => toMessage(Message.ChangedRuleTo({ index, value })),
+          timeField(
+            {
+              id: id('to'),
+              label: t.slotRuleTo(position),
+              value: inputOfSlot(rule.to),
+              onChange: (value) => toMessage(Message.ChangedRuleTo({ index, value })),
+            },
+            t,
             h,
           ),
         ],
@@ -204,11 +188,14 @@ const ruleView = <M>(
         ? h.div(
             [h.Class('flex flex-col gap-1')],
             [
-              timeInput(
-                id('time'),
-                t.slotRuleNoteTime(position),
-                rule.time,
-                (value) => toMessage(Message.ChangedRuleNoteTime({ index, value })),
+              timeField(
+                {
+                  id: id('time'),
+                  label: t.slotRuleNoteTime(position),
+                  value: inputOfSlot(rule.time),
+                  onChange: (value) => toMessage(Message.ChangedRuleNoteTime({ index, value })),
+                },
+                t,
                 h,
               ),
               h.p([h.Class('text-sm')], [t.slotRuleNoteTimeHint]),

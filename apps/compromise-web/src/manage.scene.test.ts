@@ -302,8 +302,9 @@ describe('slot rules on the management page', () => {
       expect(role('heading', { name: 'Slot rules' })).toExist(),
       expect(text('No rules yet. Every slot can be selected.')).toExist(),
       click(role('button', { name: '+ Add a rule' })),
-      expect(label('First start, rule 1 (UTC)')).toHaveValue('18:00'),
-      expect(label('Last start, rule 1 (UTC)')).toHaveValue('18:00'),
+      expect(label('First start, rule 1 (UTC) · Hour')).toHaveValue('18'),
+      expect(label('First start, rule 1 (UTC) · Minute')).toHaveValue('00'),
+      expect(label('Last start, rule 1 (UTC) · Hour')).toHaveValue('18'),
       expect(label('What rule 1 does')).toExist(),
     );
   });
@@ -312,9 +313,9 @@ describe('slot rules on the management page', () => {
     scene(
       { update, view },
       given(manageModel({ rules: [draftNote], savedRules: [savedNote] })),
-      expect(label('Starts at, rule 1 (UTC)')).toHaveValue('20:00'),
+      expect(label('Starts at, rule 1 (UTC) · Hour')).toHaveValue('20'),
       change(label('What rule 1 does'), 'disable'),
-      expect(label('Starts at, rule 1 (UTC)')).not.toExist(),
+      expect(label('Starts at, rule 1 (UTC) · Hour')).not.toExist(),
     );
   });
 

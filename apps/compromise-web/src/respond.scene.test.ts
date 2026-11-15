@@ -5,7 +5,6 @@ import {
   Command,
   change,
   click,
-  displayValue,
   expect,
   expectAll,
   given,
@@ -66,6 +65,12 @@ const seed = formFromStored(
   NOW,
 );
 
+/** The two selects of a time field show this time on the 24-hour clock. */
+const showsTime = (name: string, hour: string, minute: string) => [
+  expect(label(`${name} · Hour`)).toHaveValue(hour),
+  expect(label(`${name} · Minute`)).toHaveValue(minute),
+];
+
 describe('the roster picker', () => {
   test('marks the names that responded, with the count', () => {
     scene(
@@ -111,7 +116,7 @@ describe('the roster picker', () => {
       expect(text('This name already has a response.')).toExist(),
       expect(role('button', { name: 'Pick another name' })).toExist(),
       click(role('button', { name: 'Edit the existing response' })),
-      expect(displayValue('18:00')).toExist(),
+      ...showsTime('From, time 1', '18', '00'),
     );
   });
 
@@ -138,16 +143,29 @@ describe('the availability input', () => {
     );
   });
 
-  test('adds a row with native time inputs in 5-minute steps', () => {
+  test('adds a row whose times are on the 24-hour clock, in 5-minute steps, whatever the device shows', () => {
     scene(
       { update, view },
       given(responding()),
       click(role('button', { name: '+ Add a time' })),
-      expect(label('From, time 1')).toHaveAttr('type', 'time'),
-      expect(label('From, time 1')).toHaveAttr('step', '300'),
-      expect(label('To, time 1')).toHaveAttr('type', 'time'),
-      expect(displayValue('18:00')).toExist(),
-      expect(displayValue('20:00')).toExist(),
+      expectAll(all.selector('select[aria-label="From, time 1 · Hour"] option')).toHaveCount(24),
+      expectAll(all.selector('select[aria-label="From, time 1 · Minute"] option')).toHaveCount(12),
+      expect(selector('option[value="23"]')).toExist(),
+      expect(text('PM')).not.toExist(),
+      ...showsTime('From, time 1', '18', '00'),
+      ...showsTime('To, time 1', '20', '00'),
+    );
+  });
+
+  test('choosing an hour or a minute changes the time and keeps the other half', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      change(label('To, time 2 · Hour'), '02'),
+      ...showsTime('To, time 2', '02', '30'),
+      change(label('To, time 2 · Minute'), '45'),
+      ...showsTime('To, time 2', '02', '45'),
+      expect(text('Runs past midnight.')).toExist(),
     );
   });
 
@@ -164,10 +182,11 @@ describe('the availability input', () => {
     scene(
       { update, view },
       given(responding(seed)),
-      change(label('To, time 2'), '02:00'),
+      change(label('To, time 2 · Hour'), '02'),
+      change(label('To, time 2 · Minute'), '00'),
       expect(text('Runs past midnight.')).toExist(),
       // The row is still found after its time changed: it kept its place.
-      expect(label('To, time 2')).toExist(),
+      expect(label('To, time 2 · Hour')).toExist(),
     );
   });
 
@@ -225,14 +244,13 @@ describe('time zone and UTC', () => {
     scene(
       { update, view },
       given(responding(seed)),
-      expect(displayValue('18:00')).toExist(),
+      ...showsTime('From, time 1', '18', '00'),
       click(role('button', { name: 'Show UTC' })),
       expect(text('Times in UTC')).toExist(),
-      expect(displayValue('17:00')).toExist(),
-      expect(displayValue('18:00')).not.toExist(),
+      ...showsTime('From, time 1', '17', '00'),
       expect(text('17:00 – 19:00 (Always) · 19:05 – 21:00 (Usually)')).toExist(),
       click(role('button', { name: 'Show my time' })),
-      expect(displayValue('18:00')).toExist(),
+      ...showsTime('From, time 1', '18', '00'),
     );
   });
 
@@ -245,7 +263,7 @@ describe('time zone and UTC', () => {
         ),
       ),
       expect(text(/Your time zone changed from America\/New York to Europe\/Lisbon\./)).toExist(),
-      expect(displayValue('18:00')).toExist(),
+      ...showsTime('From, time 1', '18', '00'),
     );
   });
 });
@@ -287,11 +305,15 @@ describe('submitting', () => {
     );
   });
 
-  test('every row has two native time inputs', () => {
+  test('every row has two times, each an hour and a minute', () => {
     scene(
       { update, view },
       given(responding({ ...seed, showUtc: true })),
-      expectAll(all.selector('input[type="time"]')).toHaveCount(4),
+      expectAll(all.role('group', { name: 'From, time 1' })).toHaveCount(1),
+      expect(label('From, time 1 · Hour')).toExist(),
+      expect(label('From, time 1 · Minute')).toExist(),
+      expect(label('To, time 1 · Hour')).toExist(),
+      expect(label('To, time 1 · Minute')).toExist(),
     );
   });
 });

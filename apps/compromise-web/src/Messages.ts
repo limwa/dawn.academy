@@ -9,6 +9,9 @@ export interface Messages {
   readonly createPollLink: string;
   /** The name of the language switcher, said to screen readers. */
   readonly languageLabel: string;
+  /** The two halves of a time of day, said to screen readers after the name of the time. */
+  readonly hourLabel: string;
+  readonly minuteLabel: string;
   readonly pageNotFound: string;
 
   readonly createPollHeading: string;

@@ -65,6 +65,7 @@ import {
   problemView,
 } from './Shared';
 import * as SlotRulesEditor from './SlotRulesEditor';
+import { timeField } from './TimeField';
 
 // MODEL
 
@@ -1369,36 +1370,6 @@ const pinPromptView = (
   );
 // RESPONDING
 
-/**
- * A time input. Every time on the screen goes through this one function, so a custom picker
- * can replace the native input without touching the rest. Native inputs may not honour the
- * 5-minute step or the 24-hour clock on every phone: spec section 10 leaves that open.
- */
-const timeField = (
-  id: string,
-  label: string,
-  visibleLabel: string,
-  value: string,
-  onChange: (value: string) => Message,
-  h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
-    [h.Class('flex min-w-28 flex-1 flex-col gap-1')],
-    [
-      h.label([h.For(id), h.Class('text-sm')], [visibleLabel]),
-      h.input([
-        h.Id(id),
-        h.Type('time'),
-        h.Step('300'),
-        h.AriaLabel(label),
-        h.Dir('ltr'),
-        h.Class('w-full min-w-0 border px-2 py-2 text-base'),
-        h.Value(value),
-        h.OnChange(onChange),
-      ]),
-    ],
-  );
-
 const levelButton = (
   level: Level,
   selected: boolean,
@@ -1445,19 +1416,23 @@ const rowView = (
         [h.Class('flex items-end gap-3')],
         [
           timeField(
-            `from-${key}`,
-            t.rowFrom(position),
-            t.rowFrom(position),
-            displayTime(form, row.from),
-            (value) => Message.ChangedRowFrom({ index, value }),
+            {
+              id: `from-${key}`,
+              label: t.rowFrom(position),
+              value: displayTime(form, row.from),
+              onChange: (value) => Message.ChangedRowFrom({ index, value }),
+            },
+            t,
             h,
           ),
           timeField(
-            `to-${key}`,
-            t.rowTo(position),
-            t.rowTo(position),
-            displayTime(form, row.to),
-            (value) => Message.ChangedRowTo({ index, value }),
+            {
+              id: `to-${key}`,
+              label: t.rowTo(position),
+              value: displayTime(form, row.to),
+              onChange: (value) => Message.ChangedRowTo({ index, value }),
+            },
+            t,
             h,
           ),
           h.button(

@@ -6,6 +6,8 @@ export const zh: Messages = {
   loading: '加载中…',
   createPollLink: '创建投票',
   languageLabel: '语言',
+  hourLabel: '时',
+  minuteLabel: '分',
   pageNotFound: '找不到页面',
 
   createPollHeading: '创建投票',

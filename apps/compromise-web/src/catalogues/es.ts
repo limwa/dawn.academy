@@ -6,6 +6,8 @@ export const es: Messages = {
   loading: 'Cargando…',
   createPollLink: 'Crear una encuesta',
   languageLabel: 'Idioma',
+  hourLabel: 'Hora',
+  minuteLabel: 'Minutos',
   pageNotFound: 'Página no encontrada',
 
   createPollHeading: 'Crear una encuesta',

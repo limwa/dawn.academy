@@ -6,6 +6,8 @@ export const id: Messages = {
   loading: 'Memuat…',
   createPollLink: 'Buat polling',
   languageLabel: 'Bahasa',
+  hourLabel: 'Jam',
+  minuteLabel: 'Menit',
   pageNotFound: 'Halaman tidak ditemukan',
 
   createPollHeading: 'Buat polling',

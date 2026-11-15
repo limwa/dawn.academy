@@ -63,6 +63,8 @@ export const ar: Messages = {
   loading: 'جارٍ التحميل…',
   createPollLink: 'إنشاء استطلاع',
   languageLabel: 'اللغة',
+  hourLabel: 'الساعة',
+  minuteLabel: 'الدقيقة',
   pageNotFound: 'الصفحة غير موجودة',
 
   createPollHeading: 'إنشاء استطلاع',
@@ -231,7 +233,7 @@ export const ar: Messages = {
       many: `${count} لاعبًا آخرين يمكنهم الانضمام إلى أي من الصيدين`,
       other: `${count} لاعب آخرين يمكنهم الانضمام إلى أي من الصيدين`,
     }),
-  respondedOfRoster: (responded, roster) => `أجاب ${responded} من أصل ${roster} لاعبين`,
+  respondedOfRoster: (responded, roster) => `أجاب ${responded} من أصل ${counted(roster, player)}`,
   validUntil: (date) => `هذه المواعيد صالحة حتى ${date}`,
   addsNobody: (hunt) =>
     `${ltr(hunt)} لا يضيف أحدًا: لا يوجد من يتفرغ في ذلك الوقت وحده، فيكفي الصيد الآخر لبلوغ كل اللاعبين المحتسبين.`,

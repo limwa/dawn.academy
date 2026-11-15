@@ -6,6 +6,8 @@ export const fr: Messages = {
   loading: 'Chargement…',
   createPollLink: 'Créer un sondage',
   languageLabel: 'Langue',
+  hourLabel: 'Heure',
+  minuteLabel: 'Minute',
   pageNotFound: 'Page introuvable',
 
   createPollHeading: 'Créer un sondage',

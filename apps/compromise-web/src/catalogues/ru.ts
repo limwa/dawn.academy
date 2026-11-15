@@ -6,6 +6,8 @@ export const ru: Messages = {
   loading: 'Загрузка…',
   createPollLink: 'Создать опрос',
   languageLabel: 'Язык',
+  hourLabel: 'Часы',
+  minuteLabel: 'Минуты',
   pageNotFound: 'Страница не найдена',
 
   createPollHeading: 'Создать опрос',

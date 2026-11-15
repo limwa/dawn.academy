@@ -6,6 +6,8 @@ export const uk: Messages = {
   loading: 'Завантаження…',
   createPollLink: 'Створити опитування',
   languageLabel: 'Мова',
+  hourLabel: 'Години',
+  minuteLabel: 'Хвилини',
   pageNotFound: 'Сторінку не знайдено',
 
   createPollHeading: 'Створити опитування',

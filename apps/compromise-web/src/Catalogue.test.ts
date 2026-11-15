@@ -21,7 +21,7 @@ const renderings = (value: Entry[1]): ReadonlyArray<string> =>
 const english = catalogues.en;
 
 /** What a language may leave the way English has it. */
-const sameEverywhere = ['pageTitle', 'utcLabel', 'pinLabel', 'currentPinLabel'];
+const sameEverywhere = ['pageTitle', 'utcLabel', 'pinLabel', 'currentPinLabel', 'minuteLabel'];
 
 describe.each(languages)('the %s catalogue', (language) => {
   const messages = catalogues[language];
