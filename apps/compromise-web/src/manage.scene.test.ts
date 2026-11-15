@@ -248,6 +248,7 @@ describe('players after closing', () => {
             search: '',
             pin: '1234',
             step: { _tag: 'Picking', saved: false },
+            results: { _tag: 'Loading' },
           },
         },
       }),

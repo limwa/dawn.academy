@@ -1,7 +1,8 @@
-import { ManagementResults } from '@dawn.academy/compromise/Api';
+import { ManagementResults, PlayerResultsBody } from '@dawn.academy/compromise/Api';
 import { formatTime, SLOT_MINUTES, SLOTS_PER_DAY } from '@dawn.academy/compromise/Availability';
 import type {
   GroupMember,
+  PairSummary,
   PairView,
   ScheduleNote,
   Selected,
@@ -15,19 +16,27 @@ import type { Language, Messages } from './Catalogue';
 import { zoneLabel } from './Form';
 
 /**
- * The poll creator's results screen. The server computes everything (see `Results` in the shared
- * library); this file only shows it. Selecting another option, and switching between UTC and the
- * viewer's own time, happen here, in the browser: the page holds every option from the one request.
+ * The results screen, for the poll creator and for players once the poll is closed. The server
+ * computes everything (see `Results` in the shared library); this file only shows it. Selecting
+ * another option, and switching between UTC and the viewer's own time, happen here, in the
+ * browser: the page holds every option from the one request.
+ *
+ * The poll creator's results hold the names in each of the four groups. A player's hold counts
+ * only: the server never sends them names, so this file has none to show, and shows a count
+ * where the poll creator gets a list of names.
  */
 
 /** How the results stand on the management page. */
 export const ResultsState = defineTaggedUnion({
   Loading: {},
   Loaded: {
-    results: ManagementResults,
+    results: Schema.Union([ManagementResults, PlayerResultsBody]),
     /** Which of the options is on screen: 0 is the best pair. */
     selected: Schema.Number,
-    /** Whether times show in the viewer's own time. UTC first: nothing moves when this flips. */
+    /**
+     * Whether times show in the viewer's own time. The poll creator starts in UTC and a player in
+     * their own time: nothing moves when this flips.
+     */
     showLocal: Schema.Boolean,
     /** The viewer's zone, and its offset from UTC in minutes on the day of the results. */
     deviceTimeZone: Schema.String,
@@ -132,7 +141,7 @@ const noteLine = (
       ];
 
 const flags = <Message>(
-  option: PairView,
+  option: PairSummary,
   offset: number,
   t: Messages,
   h: HtmlBuilder<Message>,
@@ -168,8 +177,8 @@ const bands = (slot: number): ReadonlyArray<{ left: number; width: number }> => 
 const percent = (cells: number): string => `${(cells / SLOTS_PER_DAY) * 100}%`;
 
 const chartView = <Message>(
-  selection: Selected,
-  option: PairView,
+  selection: Pick<Selected, 'slots' | 'disabled'>,
+  option: PairSummary,
   offset: number,
   t: Messages,
   h: HtmlBuilder<Message>,
@@ -305,50 +314,79 @@ const groupRow = <Message>(
     ],
   );
 
-const groupsView = <Message>(option: PairView, t: Messages, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class('flex flex-col gap-2')],
-    [
-      h.div(
-        [h.Class('flex flex-wrap gap-3 text-xs')],
-        [
-          h.span([h.Class('flex items-center gap-1')], [dot('always', h), t.levelAlways]),
-          h.span([h.Class('flex items-center gap-1')], [dot('usually', h), t.usuallyCountsHalf]),
-        ],
-      ),
-      groupRow(
-        'bt1',
-        t.groupOnly(t.huntName(1)),
-        option.counts.bt1Only,
-        memberList(option.groups.bt1Only, t, h),
-        h,
-      ),
-      groupRow(
-        'bt2',
-        t.groupOnly(t.huntName(2)),
-        option.counts.bt2Only,
-        memberList(option.groups.bt2Only, t, h),
-        h,
-      ),
-      groupRow(
-        'either',
-        t.groupEither,
-        option.counts.flexible,
-        memberList(option.groups.flexible, t, h),
-        h,
-      ),
-      groupRow(
-        'neither',
-        t.groupNeither,
-        option.counts.neither,
-        nameList(option.groups.neither, h),
-        h,
-      ),
-    ],
+/** A group a player sees: its label and how many are in it, with nothing to open. */
+const countRow = <Message>(
+  key: string,
+  label: string,
+  count: number,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('div')(
+    key,
+    [h.Class('flex justify-between gap-2 border p-2')],
+    [h.strong([], [label]), h.span([], [String(count)])],
   );
 
+/** Whether an option carries the names of its groups: the poll creator's does, a player's cannot. */
+const hasNames = (option: PairSummary): option is PairView => 'groups' in option;
+
+const groupsView = <Message>(option: PairSummary, t: Messages, h: HtmlBuilder<Message>): Html =>
+  hasNames(option)
+    ? h.div(
+        [h.Class('flex flex-col gap-2')],
+        [
+          h.div(
+            [h.Class('flex flex-wrap gap-3 text-xs')],
+            [
+              h.span([h.Class('flex items-center gap-1')], [dot('always', h), t.levelAlways]),
+              h.span(
+                [h.Class('flex items-center gap-1')],
+                [dot('usually', h), t.usuallyCountsHalf],
+              ),
+            ],
+          ),
+          groupRow(
+            'bt1',
+            t.groupOnly(t.huntName(1)),
+            option.counts.bt1Only,
+            memberList(option.groups.bt1Only, t, h),
+            h,
+          ),
+          groupRow(
+            'bt2',
+            t.groupOnly(t.huntName(2)),
+            option.counts.bt2Only,
+            memberList(option.groups.bt2Only, t, h),
+            h,
+          ),
+          groupRow(
+            'either',
+            t.groupEither,
+            option.counts.flexible,
+            memberList(option.groups.flexible, t, h),
+            h,
+          ),
+          groupRow(
+            'neither',
+            t.groupNeither,
+            option.counts.neither,
+            nameList(option.groups.neither, h),
+            h,
+          ),
+        ],
+      )
+    : h.div(
+        [h.Class('flex flex-col gap-2')],
+        [
+          countRow('bt1', t.groupOnly(t.huntName(1)), option.counts.bt1Only, h),
+          countRow('bt2', t.groupOnly(t.huntName(2)), option.counts.bt2Only, h),
+          countRow('either', t.groupEither, option.counts.flexible, h),
+          countRow('neither', t.groupNeither, option.counts.neither, h),
+        ],
+      );
+
 const optionsView = <Message>(
-  options: ReadonlyArray<PairView>,
+  options: ReadonlyArray<PairSummary>,
   selected: number,
   offset: number,
   t: Messages,

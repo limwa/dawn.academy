@@ -3,6 +3,7 @@ import {
   ManagementResults,
   managementKeyHeader,
   pinHeader,
+  PlayerResultsBody,
   ResponseBody,
   RosterEntry,
 } from '@dawn.academy/compromise/Api';
@@ -110,6 +111,8 @@ const Lookup = defineTaggedUnion({
     search: Schema.String,
     pin: Schema.String,
     step: Step,
+    /** The results of a closed poll. Not asked for while the poll is open. */
+    results: ResultsState,
   },
   NoSuchPoll: {},
   Unavailable: {},
@@ -204,6 +207,14 @@ export const Message = defineMessageUnion({
     deviceOffset: Schema.Number,
   },
   FailedFetchResults: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
+  SucceededFetchPlayerResults: {
+    results: PlayerResultsBody,
+    deviceTimeZone: Schema.String,
+    deviceOffset: Schema.Number,
+  },
+  FailedFetchPlayerResults: {
+    reason: Schema.Literals(['StillOpen', 'WrongPin', 'NoSuchPoll', 'Unavailable']),
+  },
   ClickedResultsOption: { index: Schema.Number },
   ClickedBackToBestResults: {},
   ClickedToggleResultsLocal: {},
@@ -299,6 +310,37 @@ export const FetchResults = Command.define('FetchResults', {
       ),
       Effect.catchCause(() =>
         Effect.succeed(Message.FailedFetchResults({ reason: 'Unavailable' })),
+      ),
+      Effect.provide(Http.layer),
+    ),
+});
+
+/** The results of a closed poll, for a player: counts for the groups, no names. */
+export const FetchPlayerResults = Command.define('FetchPlayerResults', {
+  args: { code: Schema.String, pin: Schema.String },
+  messages: [Message.SucceededFetchPlayerResults, Message.FailedFetchPlayerResults],
+  execute: ({ code, pin }) =>
+    Effect.gen(function* () {
+      const client = yield* playerClient(pin);
+      const results = yield* client.player.getPlayerResults({ params: { code } });
+      const zone = deviceTimeZone();
+      return Message.SucceededFetchPlayerResults({
+        results,
+        deviceTimeZone: zone,
+        deviceOffset: utcOffsetMinutes(zone, new Date(`${results.date}T12:00:00Z`)),
+      });
+    }).pipe(
+      Effect.catchTag('PollStillOpen', () =>
+        Effect.succeed(Message.FailedFetchPlayerResults({ reason: 'StillOpen' })),
+      ),
+      Effect.catchTag('WrongPin', () =>
+        Effect.succeed(Message.FailedFetchPlayerResults({ reason: 'WrongPin' })),
+      ),
+      Effect.catchTag('PollNotFound', () =>
+        Effect.succeed(Message.FailedFetchPlayerResults({ reason: 'NoSuchPoll' })),
+      ),
+      Effect.catchCause(() =>
+        Effect.succeed(Message.FailedFetchPlayerResults({ reason: 'Unavailable' })),
       ),
       Effect.provide(Http.layer),
     ),
@@ -457,11 +499,28 @@ const onHome = (model: Model, f: (home: Page & { _tag: 'Home' }) => Page): Model
     NotFound: () => model,
   });
 
-/** Changes the results state of the management page; any other page stays as it is. */
+/**
+ * Changes the results state of the management page, or of the found poll a player is looking at
+ * (once it is closed); any other page stays as it is.
+ */
 const onResults = (model: Model, f: (results: ResultsState) => ResultsState): Model =>
   Page.match(model.page, {
     Home: () => model,
-    Poll: () => model,
+    Poll: (poll) =>
+      modifyFields(model, {
+        page: () =>
+          modifyFields(poll, {
+            lookup: () =>
+              Lookup.match(poll.lookup, {
+                CheckingStoredPin: () => poll.lookup,
+                AskingPin: () => poll.lookup,
+                Opening: () => poll.lookup,
+                Found: (found) => modifyFields(found, { results: f }),
+                NoSuchPoll: () => poll.lookup,
+                Unavailable: () => poll.lookup,
+              }),
+          }),
+      }),
     Manage: (manage) => modifyFields(model, { page: () => modifyFields(manage, { results: f }) }),
     NotFound: () => model,
   });
@@ -579,9 +638,14 @@ const succeededFetchPoll = (
       AskingPin: () => ({ model }),
       Opening: ({ pin, remembered }) => ({
         model: setLookup(model, freshLookup(pin, poll)),
-        commands: remembered ? [] : [SavePin({ code, pin })],
+        commands: [
+          ...(remembered ? [] : [SavePin({ code, pin })]),
+          ...(poll.closed ? [FetchPlayerResults({ code, pin })] : []),
+        ],
       }),
-      // A refresh keeps what the player is typing and doing.
+      // A refresh keeps what the player is typing and doing. The results are asked for again
+      // while the poll is closed, and what was on screen stays until they arrive. A poll that
+      // was open until now starts again from loading, so results from before a reopening never show.
       Found: (found) => ({
         model: setLookup(
           model,
@@ -591,8 +655,10 @@ const succeededFetchPoll = (
             responseCount: () => poll.responseCount,
             closed: () => poll.closed,
             slotRules: () => poll.slotRules,
+            results: (results) => (poll.closed && found.closed ? results : ResultsState.Loading()),
           }),
         ),
+        commands: poll.closed ? [FetchPlayerResults({ code, pin: found.pin })] : [],
       }),
       NoSuchPoll: () => ({ model }),
       Unavailable: () => ({ model }),
@@ -712,6 +778,7 @@ const freshLookup = (
     pin,
     search: '',
     step: Step.Picking({ saved: false }),
+    results: ResultsState.Loading(),
   });
 const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
   Page.match<Update.Return<Model, Message>>(model.page, {
@@ -935,13 +1002,18 @@ export const update = (model: Model, message: Message) =>
           }),
         }),
       ),
-    RejectedSubmitResponseClosed: () => ({
-      // The poll was closed while the player filled the form: the roster shows that it is closed.
-      model: setStep(
-        onFound(model, (found) => modifyFields(found, { closed: () => true })),
-        Step.Picking({ saved: false }),
-      ),
-    }),
+    RejectedSubmitResponseClosed: () =>
+      withFound(model, (code, found) => ({
+        // The poll was closed while the player filled the form: the form goes, and the results
+        // of the closed poll take its place.
+        model: setStep(
+          onFound(model, (current) =>
+            modifyFields(current, { closed: () => true, results: () => ResultsState.Loading() }),
+          ),
+          Step.Picking({ saved: false }),
+        ),
+        commands: [FetchPlayerResults({ code, pin: found.pin })],
+      })),
     FailedSubmitResponse: () => ({
       model: onResponding(model, (form) => ({ ...form, submission: Submission.Failed() })),
     }),
@@ -965,6 +1037,40 @@ export const update = (model: Model, message: Message) =>
             : ResultsState.Unavailable(),
       ),
     }),
+    SucceededFetchPlayerResults: ({ results, deviceTimeZone: zone, deviceOffset }) => ({
+      model: onResults(model, () =>
+        ResultsState.Loaded({
+          results,
+          selected: 0,
+          // A player reads the results in their own time first.
+          showLocal: true,
+          deviceTimeZone: zone,
+          deviceOffset,
+        }),
+      ),
+    }),
+    FailedFetchPlayerResults: ({ reason }) =>
+      onLookup(model, (code, _lookup) => {
+        switch (reason) {
+          case 'StillOpen':
+            // The poll was reopened since the page loaded: back to the roster picker.
+            return {
+              model: onFound(model, (found) =>
+                modifyFields(found, { closed: () => false, results: () => ResultsState.Loading() }),
+              ),
+            };
+          case 'WrongPin':
+            // The PIN was changed meanwhile.
+            return {
+              model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
+              commands: [ForgetPin({ code })],
+            };
+          case 'NoSuchPoll':
+            return { model: setLookup(model, Lookup.NoSuchPoll()) };
+          case 'Unavailable':
+            return { model: onResults(model, () => ResultsState.Unavailable()) };
+        }
+      }),
     ClickedResultsOption: ({ index }) => ({
       model: onLoadedResults(model, (loaded) =>
         index >= 0 && index < (loaded.results.selection?.options.length ?? 0)
@@ -1130,16 +1236,6 @@ const rosterPickerView = (
 ): Html => {
   // Matches exactly what was typed: no case folding and no conversion between alphabets.
   const matching = Array.filter(found.roster, ({ name }) => name.includes(found.search));
-  // A closed poll takes no responses: the names are not offered. (The results for players are #31.)
-  if (found.closed) {
-    return h.div(
-      [h.Class('flex flex-col gap-3')],
-      [
-        h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
-        h.p([h.Role('status'), h.Class('border border-amber-700 p-3')], [t.pollClosedNotice]),
-      ],
-    );
-  }
   return h.div(
     [h.Class('flex flex-col gap-3')],
     [
@@ -1552,9 +1648,28 @@ const warningView = (entry: RosterEntry, t: Messages, h: HtmlBuilder<Message>): 
     ],
   );
 
-const foundView = (found: Found, t: Messages, h: HtmlBuilder<Message>): Html =>
+/**
+ * A closed poll takes no responses: the names are not offered. The player sees the results
+ * instead, in their own time first, with counts for the four groups and no names.
+ */
+const closedView = (found: Found, language: Language, t: Messages, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-3')],
+    [
+      h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
+      h.p([h.Role('status'), h.Class('border border-amber-700 p-3')], [t.pollClosedNotice]),
+      resultsView(found.results, language, t, h, {
+        selectOption: (index) => Message.ClickedResultsOption({ index }),
+        backToBest: Message.ClickedBackToBestResults(),
+        toggleLocal: Message.ClickedToggleResultsLocal(),
+      }),
+    ],
+  );
+
+const foundView = (found: Found, language: Language, t: Messages, h: HtmlBuilder<Message>): Html =>
   Step.match(found.step, {
-    Picking: ({ saved }) => rosterPickerView(found, saved, t, h),
+    Picking: ({ saved }) =>
+      found.closed ? closedView(found, language, t, h) : rosterPickerView(found, saved, t, h),
     LoadingResponse: () => h.p([], [t.loading]),
     LoadFailed: () =>
       h.div(
@@ -1571,12 +1686,17 @@ const foundView = (found: Found, t: Messages, h: HtmlBuilder<Message>): Html =>
     Responding: ({ entry, form }) => respondingView(entry, form, found.slotRules, t, h),
   });
 
-const lookupView = (lookup: Lookup, t: Messages, h: HtmlBuilder<Message>): Html =>
+const lookupView = (
+  lookup: Lookup,
+  language: Language,
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html =>
   Lookup.match(lookup, {
     CheckingStoredPin: () => h.p([], [t.loading]),
     AskingPin: (asking) => pinPromptView(asking, t, h),
     Opening: () => h.p([], [t.loading]),
-    Found: (found) => foundView(found, t, h),
+    Found: (found) => foundView(found, language, t, h),
     NoSuchPoll: () =>
       h.div(
         [],
@@ -1591,7 +1711,7 @@ const lookupView = (lookup: Lookup, t: Messages, h: HtmlBuilder<Message>): Html 
 const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
   Page.match(model.page, {
     Home: (home) => homeView(home, model.origin, t, h),
-    Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, t, h)]),
+    Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, model.language, t, h)]),
     Manage: ({ code, manage, results }) =>
       h.main(
         [h.Class(mainStyle)],

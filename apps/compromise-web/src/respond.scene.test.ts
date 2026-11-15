@@ -46,6 +46,7 @@ const pollModel = (
       search: '',
       pin: '1234',
       step,
+      results: { _tag: 'Loading' },
     } as never,
   },
 });
