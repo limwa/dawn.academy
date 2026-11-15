@@ -41,6 +41,7 @@ const pollModel = (step: object = { _tag: 'Picking', saved: false }): Model => (
       search: '',
       pin: '1234',
       step,
+      results: { _tag: 'Loading' },
     } as never,
   },
 });

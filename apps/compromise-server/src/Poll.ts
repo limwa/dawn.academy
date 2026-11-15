@@ -102,6 +102,24 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
         });
 
       /** The poll as the poll creator reads it, or null when no poll was created here. */
+      /** The roster in order and every response without its times. */
+      const readResultsSource = (allianceName: string) =>
+        Effect.gen(function* () {
+          const roster = yield* db
+            .select({ id: rosterEntry.id, name: rosterEntry.name })
+            .from(rosterEntry)
+            .orderBy(asc(rosterEntry.position));
+          const responses = yield* db
+            .select({
+              entryId: response.rosterEntryId,
+              rows: response.rows,
+              timeZone: response.timeZone,
+            })
+            .from(response);
+          const source: ResultsSource = { allianceName, roster, responses };
+          return source;
+        });
+
       const readManaged = () =>
         Effect.gen(function* () {
           const found = yield* pollRow();
@@ -216,21 +234,18 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
         getResultsInput: () =>
           Effect.gen(function* () {
             const found = yield* pollRow();
+            return found === undefined ? null : yield* readResultsSource(found.allianceName);
+          }).pipe(Effect.orDie),
+        /**
+         * The same for players: only while the poll is closed. An open poll answers 'Open' and no
+         * response is read. The closed flag and the read are one step in this object.
+         */
+        getClosedResultsInput: () =>
+          Effect.gen(function* () {
+            const found = yield* pollRow();
             if (found === undefined) return null;
-
-            const roster = yield* db
-              .select({ id: rosterEntry.id, name: rosterEntry.name })
-              .from(rosterEntry)
-              .orderBy(asc(rosterEntry.position));
-            const responses = yield* db
-              .select({
-                entryId: response.rosterEntryId,
-                rows: response.rows,
-                timeZone: response.timeZone,
-              })
-              .from(response);
-            const source: ResultsSource = { allianceName: found.allianceName, roster, responses };
-            return source;
+            if (!found.closed) return 'Open' as const;
+            return yield* readResultsSource(found.allianceName);
           }).pipe(Effect.orDie),
         /** Resolves to the stored response, or to null in it while the name has none. */
         getResponse: (entryId: string) =>

@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import { Rows } from './Availability.js';
 import { PollCode } from './PollCode.js';
 import { PollInputProblem } from './PollInput.js';
-import { Results } from './Results.js';
+import { PlayerResults, Results } from './Results.js';
 
 /** A poll input broke the rules in `PollInput`. The server checks them again, whatever the browser did. */
 export class InvalidPollInput extends Schema.TaggedError<InvalidPollInput>()(
@@ -116,6 +116,13 @@ export class PollClosed extends Schema.TaggedError<PollClosed>()(
   { httpApiStatus: 409 },
 ) {}
 
+/** Players asked for results while the poll is open. They get nothing from it: no results, no one's availability. */
+export class PollStillOpen extends Schema.TaggedError<PollStillOpen>()(
+  'PollStillOpen',
+  { code: Schema.String },
+  { httpApiStatus: 409 },
+) {}
+
 const createPoll = HttpApiEndpoint.post('createPoll', '/polls', {
   payload: CreatePollPayload,
   success: Schema.Struct({ code: PollCode, managementKey: Schema.String }),
@@ -179,6 +186,26 @@ const getResults = HttpApiEndpoint.get('getResults', '/polls/:code/manage/result
   error: PollNotFound,
 });
 
+/** The results screen of a player: the alliance's name and `PlayerResults`, with counts for the four groups and no names in them. */
+export const PlayerResultsBody = Schema.Struct({
+  allianceName: Schema.String,
+  ...PlayerResults.fields,
+});
+export type PlayerResultsBody = typeof PlayerResultsBody.Type;
+
+/**
+ * The poll's results for a player, computed on the server for today's date on every request. They
+ * exist only once the poll is closed: while it is open the answer is `PollStillOpen` and the
+ * responses are not even read. The success type has no names of players who responded, only
+ * counts, so that no later change can send them by accident. Names are left out by the server, not
+ * hidden by the page.
+ */
+const getPlayerResults = HttpApiEndpoint.get('getPlayerResults', '/polls/:code/results', {
+  params: Schema.Struct({ code: Schema.String }),
+  success: PlayerResultsBody,
+  error: [PollNotFound, PollStillOpen],
+});
+
 /** Open to anyone: creating a poll needs no PIN, because there is nothing to protect yet. */
 export const PollsGroup = HttpApiGroup.make('polls').add(createPoll);
 
@@ -196,6 +223,7 @@ export const PlayerGroup = HttpApiGroup.make('player')
   .add(getPoll)
   .add(getResponse)
   .add(submitResponse)
+  .add(getPlayerResults)
   .middleware(PlayerGate);
 
 /** What the poll creator reads about the poll: the player's view plus the PIN. */

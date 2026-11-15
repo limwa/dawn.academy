@@ -1,5 +1,5 @@
-import type { ManagementResults } from '@dawn.academy/compromise/Api';
-import type { PairView } from '@dawn.academy/compromise/Results';
+import type { ManagementResults, PlayerResultsBody } from '@dawn.academy/compromise/Api';
+import { forPlayers, type PairView } from '@dawn.academy/compromise/Results';
 
 import type { Model } from './main';
 import { init as initManage } from './Manage';
@@ -63,6 +63,46 @@ export const resultsModel = (results: ManagementResults = sampleResults): Model 
       showLocal: false,
       deviceTimeZone: 'Asia/Kolkata',
       deviceOffset: 330,
+    },
+  },
+});
+
+/** What the server sends players: `sampleResults` without the names of those who responded. */
+export const samplePlayerResults: PlayerResultsBody = {
+  allianceName: sampleResults.allianceName,
+  ...forPlayers(sampleResults),
+};
+
+/** A closed poll a player has entered the PIN of, with the results loaded: local time first. */
+export const playerResultsModel = (
+  results: PlayerResultsBody = samplePlayerResults,
+  overrides: { showLocal?: boolean } = {},
+): Model => ({
+  language: 'en',
+  origin: 'https://compromise.dawn.academy',
+  page: {
+    _tag: 'Poll',
+    code: 'abc234',
+    lookup: {
+      _tag: 'Found',
+      allianceName: 'Dawn',
+      roster: [
+        { id: 'a', name: 'Ana', responded: true },
+        { id: 'e', name: 'Eve', responded: false },
+      ],
+      responseCount: 4,
+      closed: true,
+      search: '',
+      pin: '1234',
+      step: { _tag: 'Picking', saved: false },
+      results: {
+        _tag: 'Loaded',
+        results,
+        selected: 0,
+        showLocal: overrides.showLocal ?? true,
+        deviceTimeZone: 'Asia/Kolkata',
+        deviceOffset: 330,
+      },
     },
   },
 });

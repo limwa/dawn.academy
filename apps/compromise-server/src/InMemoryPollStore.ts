@@ -135,6 +135,23 @@ export const makeInMemoryPollStore = () => {
         };
       }),
     ),
+    getClosedResultsInput: touching((code) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return null;
+        if (!held.closed) return 'Open' as const;
+        calls.results += 1;
+        return {
+          allianceName: held.poll.allianceName,
+          roster: held.roster.map(({ id, name }) => ({ id, name })),
+          responses: [...held.responses].map(([entryId, { rows, timeZone }]) => ({
+            entryId,
+            rows,
+            timeZone,
+          })),
+        };
+      }),
+    ),
     putResponse: touching((code, entryId, response, now) =>
       Effect.sync(() => {
         const held = created.get(code);

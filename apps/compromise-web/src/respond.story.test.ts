@@ -3,7 +3,15 @@ import { Command, given, message, model, story } from 'foldkit/story';
 import { describe, expect, test } from 'vitest';
 
 import { blankForm, changedFrom, displayTime, formFromStored } from './Form';
-import { FetchPoll, LoadResponse, Message, type Model, SubmitResponse, update } from './main';
+import {
+  FetchPlayerResults,
+  FetchPoll,
+  LoadResponse,
+  Message,
+  type Model,
+  SubmitResponse,
+  update,
+} from './main';
 
 const NOW = Date.UTC(2026, 10, 15, 12, 0);
 const roster = [
@@ -26,6 +34,7 @@ const pollModel = (step: object = { _tag: 'Picking', saved: false }, search = ''
       search,
       pin: '1234',
       step,
+      results: { _tag: 'Loading' },
     } as never,
   },
 });
@@ -435,7 +444,11 @@ describe('refreshing the roster', () => {
       message(Message.ClickedConfirmTimeZone()),
       message(Message.SubmittedResponse()),
       Command.resolve(SubmitResponse, Message.RejectedSubmitResponseClosed()),
-      Command.expectNone(),
+      Command.expectExact(FetchPlayerResults),
+      Command.resolve(
+        FetchPlayerResults,
+        Message.FailedFetchPlayerResults({ reason: 'Unavailable' }),
+      ),
       model((current) => {
         if (current.page._tag !== 'Poll' || current.page.lookup._tag !== 'Found') throw new Error();
         expect(current.page.lookup.closed).toBe(true);
