@@ -1,9 +1,10 @@
 import * as Cloudflare from '@alchemy.run/cloudflare';
 import * as Drizzle from '@alchemy.run/drizzle/Cloudflare';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import * as Effect from 'effect/Effect';
 
-import { poll, relations } from './schema.ts';
+import type { NewPoll, StoredPoll } from './Handlers.ts';
+import { poll, relations, rosterEntry } from './schema.ts';
 
 const POLL_ROW_ID = 1;
 
@@ -23,27 +24,59 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
       const db = yield* Drizzle.DurableObject({ migrations, relations });
 
       return {
-        /** Resolves to false when this object already holds a poll. */
-        create: (allianceName: string) =>
+        /**
+         * Stores the poll and its roster together, or nothing at all.
+         * Resolves to false when this object already holds a poll.
+         */
+        create: (input: NewPoll) =>
           db
-            .insert(poll)
-            .values({ id: POLL_ROW_ID, allianceName })
-            .onConflictDoNothing()
-            .returning({ id: poll.id })
-            .pipe(
-              Effect.map((inserted) => inserted.length > 0),
-              Effect.orDie,
-            ),
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const inserted = yield* tx
+                  .insert(poll)
+                  .values({
+                    id: POLL_ROW_ID,
+                    allianceName: input.allianceName,
+                    pin: input.pin,
+                    managementKeyHash: input.managementKeyHash,
+                  })
+                  .onConflictDoNothing()
+                  .returning({ id: poll.id });
+                if (inserted.length === 0) return false;
+
+                // One row per statement: an object's SQLite allows only 100 bound parameters.
+                yield* Effect.forEach(
+                  input.names,
+                  (name, position) =>
+                    tx.insert(rosterEntry).values({ id: crypto.randomUUID(), name, position }),
+                  { discard: true },
+                );
+                return true;
+              }),
+            )
+            .pipe(Effect.orDie),
         /** Resolves to null when nobody created a poll under this object's name. */
         get: () =>
-          db
-            .select({ allianceName: poll.allianceName })
-            .from(poll)
-            .where(eq(poll.id, POLL_ROW_ID))
-            .pipe(
-              Effect.map((rows) => rows[0] ?? null),
-              Effect.orDie,
-            ),
+          Effect.gen(function* () {
+            const rows = yield* db
+              .select({ allianceName: poll.allianceName })
+              .from(poll)
+              .where(eq(poll.id, POLL_ROW_ID));
+            const found = rows[0];
+            if (found === undefined) return null;
+
+            const roster = yield* db
+              .select({ id: rosterEntry.id, name: rosterEntry.name })
+              .from(rosterEntry)
+              .orderBy(asc(rosterEntry.position));
+            // Responses arrive with their own ticket; until then nobody has responded.
+            const stored: StoredPoll = {
+              allianceName: found.allianceName,
+              roster,
+              responseCount: 0,
+            };
+            return stored;
+          }).pipe(Effect.orDie),
       };
     });
   }),

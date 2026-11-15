@@ -22,6 +22,8 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "drizzle-kit": "catalog:"
+    "drizzle-kit": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

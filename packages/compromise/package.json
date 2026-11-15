@@ -35,6 +35,18 @@
       "types": "./dist/Api.d.ts",
       "import": "./dist/Api.js",
       "default": "./dist/Api.js"
+    },
+    "./PollInput": {
+      "@dawn.academy/source": "./src/PollInput.ts",
+      "types": "./dist/PollInput.d.ts",
+      "import": "./dist/PollInput.js",
+      "default": "./dist/PollInput.js"
+    },
+    "./ManagementKey": {
+      "@dawn.academy/source": "./src/ManagementKey.ts",
+      "types": "./dist/ManagementKey.d.ts",
+      "import": "./dist/ManagementKey.js",
+      "default": "./dist/ManagementKey.js"
     }
   },
   "dependencies": {
