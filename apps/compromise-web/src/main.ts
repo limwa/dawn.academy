@@ -314,7 +314,6 @@ export const FetchResults = Command.define('FetchResults', {
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       const results = yield* client.management.getResults({ params: { code } });
-      // The viewer's own zone, for the toggle: read here, as the results are for one day.
       const zone = deviceTimeZone();
       return Message.SucceededFetchResults({
         results,
@@ -407,7 +406,6 @@ export const LoadResponse = Command.define('LoadResponse', {
       return Message.SucceededLoadResponse({
         entryId,
         maybeResponse: Option.fromNullishOr(response),
-        // Read here, not in `update`: the device is not part of the model until asked.
         deviceTimeZone: deviceTimeZone(),
         now,
       });
@@ -685,7 +683,7 @@ const succeededFetchPoll = (
           ...(poll.closed ? [FetchPlayerResults({ code, pin })] : []),
         ],
       }),
-      // A refresh keeps what the player is typing and doing. The results are asked for again
+      // NOTE: A refresh keeps what the player is typing and doing. The results are asked for again
       // while the poll is closed, and what was on screen stays until they arrive. A poll that
       // was open until now starts again from loading, so results from before a reopening never show.
       Found: (found) => ({
@@ -858,7 +856,7 @@ const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
         ? { model: setCreation(model, Creation.Rejected({ problems: result.problems })) }
         : {
             model: setCreation(model, Creation.Creating()),
-            // The server checks the rules again, so it gets the input as typed.
+            // NOTE: The server checks the rules again, so it gets the input as typed.
             commands: [
               CreatePoll({
                 allianceName: home.allianceName,
@@ -1099,7 +1097,6 @@ export const update = (model: Model, message: Message) =>
           LoadingResponse: () => ({ model }),
           LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
-          // The roster is fetched again so that the name shows as responded and the count moves.
           Responding: () => ({
             model: setStep(model, Step.Picking({ saved: true })),
             commands: [FetchPoll({ code, pin: found.pin })],
@@ -1108,8 +1105,6 @@ export const update = (model: Model, message: Message) =>
       ),
     RejectedSubmitResponseClosed: () =>
       withFound(model, (code, found) => ({
-        // The poll was closed while the player filled the form: the form goes, and the results
-        // of the closed poll take its place.
         model: setStep(
           onFound(model, (current) =>
             modifyFields(current, { closed: () => true, results: () => ResultsState.Loading() }),
@@ -1146,7 +1141,6 @@ export const update = (model: Model, message: Message) =>
         ResultsState.Loaded({
           results,
           selected: 0,
-          // A player reads the results in their own time first.
           showLocal: true,
           deviceTimeZone: zone,
           deviceOffset,
@@ -1207,7 +1201,6 @@ export const update = (model: Model, message: Message) =>
               ...Command.mapMessages(manageUpdate.commands, (lifted) =>
                 Message.GotManageMessage({ message: lifted }),
               ),
-              // Saved rules change what is selected, so the results are read again.
               ...(manageMessage._tag === 'SucceededSaveSlotRules'
                 ? [FetchResults({ code: page.code, key: page.key })]
                 : []),
@@ -1344,7 +1337,7 @@ const rosterPickerView = (
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
-  // Matches exactly what was typed: no case folding and no conversion between alphabets.
+  // NOTE: Matches exactly what was typed: no case folding and no conversion between alphabets.
   const matching = Array.filter(found.roster, ({ name }) => name.includes(found.search));
   return h.div(
     [h.Class('flex flex-col gap-3')],
@@ -1360,7 +1353,6 @@ const rosterPickerView = (
         h.Id('search'),
         h.Type('search'),
         h.Class(fieldStyle),
-        // The field takes its direction from the text typed into it.
         h.Dir('auto'),
         h.Value(found.search),
         h.OnInput((value) => Message.UpdatedSearch({ value })),
@@ -1469,7 +1461,8 @@ const rowView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const position = index + 1;
-  // Rows never overlap, so where one starts identifies it, and a level change keeps its element.
+  // NOTE: Rows never overlap, so where one starts identifies it, and a change of availability keeps
+  // its element.
   const key = row.from;
   const pastMidnight = row.to <= row.from;
   return h.keyed('li')(
@@ -1651,7 +1644,6 @@ const respondingView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const short = tooShortRows(form.rows);
-  // Read once for the whole screen, not once per row on every keystroke.
   const rulings = rulesForRows(form.rows, form.timeZone, new Date(form.now), slotRules);
   const submission = form.submission;
   return h.form(

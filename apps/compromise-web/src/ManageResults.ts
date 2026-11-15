@@ -182,7 +182,7 @@ const chartView = <Message>(
     { hunt: 2, slot: option.bt2 },
   ] as const;
   return h.div(
-    // The chart and the times along it run left to right in every language.
+    // NOTE: The chart and the times along it run left to right in every language.
     [h.Class('flex flex-col gap-1'), h.Dir('ltr')],
     [
       h.div(
@@ -474,7 +474,7 @@ const loadedView = <Message>(
       [h.Class('flex flex-col gap-4')],
       [
         header,
-        // With every slot disabled there is no schedule to select, though players did respond.
+        // NOTE: With every slot disabled there is no schedule to select, though players did respond.
         h.p([], [results.responseCount === 0 ? t.noResultYet : t.noValidPair]),
         responded,
         ...noResponse,

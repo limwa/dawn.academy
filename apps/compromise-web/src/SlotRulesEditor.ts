@@ -52,6 +52,9 @@ const withRule = (
   f: (rule: SlotRuleInput) => SlotRuleInput,
 ): ReadonlyArray<SlotRuleInput> => rules.map((rule, at) => (at === index ? f(rule) : rule));
 
+/** The slot just after `slot`, where a new note starts out valid. */
+const slotAfter = (slot: number): number => (slot + 1) % SLOTS_PER_DAY;
+
 const asKind = (rule: SlotRuleInput, kind: RuleKind): SlotRuleInput =>
   kind === 'disable'
     ? { _tag: 'Disable', from: rule.from, to: rule.to }
@@ -60,8 +63,7 @@ const asKind = (rule: SlotRuleInput, kind: RuleKind): SlotRuleInput =>
         from: rule.from,
         to: rule.to,
         direction: kind,
-        // A time just after the range, so a note starts out valid.
-        time: rule._tag === 'Note' ? rule.time : (rule.to + 1) % SLOTS_PER_DAY,
+        time: rule._tag === 'Note' ? rule.time : slotAfter(rule.to),
       };
 
 const asSlot = (rule: SlotRuleInput, field: 'from' | 'to' | 'time', slot: number): SlotRuleInput =>
