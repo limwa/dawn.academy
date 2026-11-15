@@ -85,7 +85,7 @@ describe('responses', () => {
 });
 
 describe('closing', () => {
-  const withoutClosed = migrations.filter((name) => !name.endsWith('_add_closed'));
+  const withoutClosed = migrations.filter((folder) => !folder.endsWith('_add_closed'));
 
   test('a poll, its roster and its responses stored before closing existed survive, open', () => {
     const database = new DatabaseSync(':memory:');
@@ -97,7 +97,7 @@ describe('closing', () => {
       `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
        VALUES ('a', '[]', 'UTC', 1, 2)`,
     );
-    for (const name of migrations.filter((name) => !withoutClosed.includes(name))) {
+    for (const name of migrations.filter((folder) => !withoutClosed.includes(folder))) {
       apply(database, name);
     }
 

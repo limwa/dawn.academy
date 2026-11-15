@@ -14,7 +14,7 @@ import {
 } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
-import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
+import { Array, Clock, Effect, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -39,8 +39,18 @@ import {
   timeZoneChoices,
   zoneLabel,
 } from './Form';
+import * as Manage from './Manage';
 import { forgetPin, readPin, savePin } from './PinStore';
 import { AppRoute, homeRouter, manageRouter, pollRouter, urlToAppRoute } from './route';
+import {
+  buttonStyle,
+  fieldStyle,
+  linkStyle,
+  linkView,
+  mainStyle,
+  playerName,
+  problemView,
+} from './Shared';
 
 // MODEL
 
@@ -83,6 +93,7 @@ const Lookup = defineTaggedUnion({
     allianceName: Schema.String,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    closed: Schema.Boolean,
     search: Schema.String,
     pin: Schema.String,
     step: Step,
@@ -100,7 +111,7 @@ const Page = defineTaggedUnion({
     creation: Creation,
   },
   Poll: { code: Schema.String, lookup: Lookup },
-  Manage: { code: Schema.String, key: Schema.String },
+  Manage: { code: Schema.String, key: Schema.String, manage: Manage.Model },
   NotFound: { path: Schema.String },
 });
 type Page = typeof Page.Type;
@@ -128,6 +139,7 @@ export const Message = defineMessageUnion({
     allianceName: Schema.String,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    closed: Schema.Boolean,
   },
   FailedFetchPoll: { reason: Schema.Literals(['WrongPin', 'NoSuchPoll', 'Unavailable']) },
   LoadedStoredPin: { pin: Schema.Option(Schema.String) },
@@ -157,6 +169,8 @@ export const Message = defineMessageUnion({
   SubmittedResponse: {},
   SucceededSubmitResponse: {},
   FailedSubmitResponse: {},
+  RejectedSubmitResponseClosed: {},
+  GotManageMessage: { message: Manage.Message },
   ClickedLink: { request: Navigation.UrlRequest },
   ChangedUrl: { url: FoldkitUrl.Url },
   CompletedPushUrl: {},
@@ -221,10 +235,10 @@ export const FetchPoll = Command.define('FetchPoll', {
   execute: ({ code, pin }) =>
     Effect.gen(function* () {
       const client = yield* playerClient(pin);
-      const { allianceName, roster, responseCount } = yield* client.player.getPoll({
+      const { allianceName, roster, responseCount, closed } = yield* client.player.getPoll({
         params: { code },
       });
-      return Message.SucceededFetchPoll({ allianceName, roster, responseCount });
+      return Message.SucceededFetchPoll({ allianceName, roster, responseCount, closed });
     }).pipe(
       Effect.catchTag('WrongPin', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'WrongPin' })),
@@ -266,7 +280,11 @@ export const SubmitResponse = Command.define('SubmitResponse', {
     rows: Rows,
     timeZone: Schema.String,
   },
-  messages: [Message.SucceededSubmitResponse, Message.FailedSubmitResponse],
+  messages: [
+    Message.SucceededSubmitResponse,
+    Message.RejectedSubmitResponseClosed,
+    Message.FailedSubmitResponse,
+  ],
   execute: ({ code, pin, entryId, rows, timeZone }) =>
     Effect.gen(function* () {
       const client = yield* playerClient(pin);
@@ -276,6 +294,7 @@ export const SubmitResponse = Command.define('SubmitResponse', {
       });
       return Message.SucceededSubmitResponse();
     }).pipe(
+      Effect.catchTag('PollClosed', () => Effect.succeed(Message.RejectedSubmitResponseClosed())),
       Effect.catchCause(() => Effect.succeed(Message.FailedSubmitResponse())),
       Effect.provide(Http.layer),
     ),
@@ -320,9 +339,19 @@ const pageForUrl = (
       model: { language, origin, page: Page.Poll({ code, lookup: Lookup.CheckingStoredPin() }) },
       commands: [ReadStoredPin({ code })],
     }),
-    Manage: ({ code, key }) => ({
-      model: { language, origin, page: Page.Manage({ code, key }) },
-    }),
+    Manage: ({ code, key }) => {
+      const manageInit = Manage.init(code, key);
+      return {
+        model: {
+          language,
+          origin,
+          page: Page.Manage({ code, key, manage: manageInit.model }),
+        },
+        commands: Command.mapMessages(manageInit.commands, (message) =>
+          Message.GotManageMessage({ message }),
+        ),
+      };
+    },
     NotFound: ({ path }) => ({ model: { language, origin, page: Page.NotFound({ path }) } }),
   });
 
@@ -424,7 +453,12 @@ const submittedPin = (model: Model): Update.Return<Model, Message> =>
 
 const succeededFetchPoll = (
   model: Model,
-  poll: { allianceName: string; roster: ReadonlyArray<RosterEntry>; responseCount: number },
+  poll: {
+    allianceName: string;
+    roster: ReadonlyArray<RosterEntry>;
+    responseCount: number;
+    closed: boolean;
+  },
 ): Update.Return<Model, Message> =>
   onLookup(model, (code, lookup) =>
     Lookup.match<Update.Return<Model, Message>>(lookup, {
@@ -442,6 +476,7 @@ const succeededFetchPoll = (
             allianceName: () => poll.allianceName,
             roster: () => poll.roster,
             responseCount: () => poll.responseCount,
+            closed: () => poll.closed,
           }),
         ),
       }),
@@ -550,7 +585,12 @@ const editTime = (model: Model, index: number, value: string, field: 'from' | 't
 
 const freshLookup = (
   pin: string,
-  poll: { allianceName: string; roster: ReadonlyArray<RosterEntry>; responseCount: number },
+  poll: {
+    allianceName: string;
+    roster: ReadonlyArray<RosterEntry>;
+    responseCount: number;
+    closed: boolean;
+  },
 ): Lookup =>
   Lookup.Found({
     ...poll,
@@ -601,8 +641,8 @@ export const update = (model: Model, message: Message) =>
       model: setCreation(model, Creation.Rejected({ problems })),
     }),
     FailedCreatePoll: () => ({ model: setCreation(model, Creation.Failed()) }),
-    SucceededFetchPoll: ({ allianceName, roster, responseCount }) =>
-      succeededFetchPoll(model, { allianceName, roster, responseCount }),
+    SucceededFetchPoll: ({ allianceName, roster, responseCount, closed }) =>
+      succeededFetchPoll(model, { allianceName, roster, responseCount, closed }),
     FailedFetchPoll: ({ reason }) => failedFetchPoll(model, reason),
     LoadedStoredPin: ({ pin }) => loadedStoredPin(model, pin),
     UpdatedPinAttempt: ({ value }) =>
@@ -628,6 +668,7 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => {
+            if (found.closed) return { model };
             const entry = Array.findFirst(found.roster, (candidate) => candidate.id === id);
             return Option.match(entry, {
               onNone: () => ({ model }),
@@ -773,6 +814,13 @@ export const update = (model: Model, message: Message) =>
           }),
         }),
       ),
+    RejectedSubmitResponseClosed: () => ({
+      // The poll was closed while the player filled the form: the roster shows that it is closed.
+      model: setStep(
+        onFound(model, (found) => modifyFields(found, { closed: () => true })),
+        Step.Picking({ saved: false }),
+      ),
+    }),
     FailedSubmitResponse: () => ({
       model: onResponding(model, (form) => ({ ...form, submission: Submission.Failed() })),
     }),
@@ -781,47 +829,29 @@ export const update = (model: Model, message: Message) =>
         Internal: ({ url }) => ({ model, commands: [PushUrl({ href: FoldkitUrl.toString(url) })] }),
         External: ({ href }) => ({ model, commands: [LoadUrl({ href })] }),
       }),
+    GotManageMessage: ({ message: manageMessage }) =>
+      Page.match<Update.Return<Model, Message>>(model.page, {
+        Home: () => ({ model }),
+        Poll: () => ({ model }),
+        Manage: (page) => {
+          const manageUpdate = Manage.update(page.manage, manageMessage);
+          return {
+            model: modifyFields(model, {
+              page: () => Page.Manage({ ...page, manage: manageUpdate.model }),
+            }),
+            commands: Command.mapMessages(manageUpdate.commands, (lifted) =>
+              Message.GotManageMessage({ message: lifted }),
+            ),
+          };
+        },
+        NotFound: () => ({ model }),
+      }),
     ChangedUrl: ({ url }) => pageForUrl(url, model.language, model.origin),
     CompletedPushUrl: () => ({ model }),
     CompletedLoadUrl: () => ({ model }),
   });
 
 // VIEW
-
-const linkStyle = 'text-blue-700 underline break-all';
-const buttonStyle = 'bg-black text-white px-4 py-2';
-const mainStyle = 'mx-auto flex max-w-md flex-col gap-4 p-6';
-const fieldStyle = 'border p-2';
-
-/** A player name always sits in an element of its own, isolated from the text around it. */
-const playerName = (name: string, h: HtmlBuilder<Message>): Html => h.bdi([], [name]);
-
-const nameList = (names: ReadonlyArray<string>, h: HtmlBuilder<Message>): Html =>
-  h.ul(
-    [h.Class('ms-6 list-disc')],
-    Array.map(names, (name) => h.keyed('li')(name, [], [playerName(name, h)])),
-  );
-
-const problemView = (problem: PollInputProblem, t: Messages, h: HtmlBuilder<Message>): Html =>
-  Match.value(problem).pipe(
-    Match.tagsExhaustive({
-      InvalidAllianceName: ({ max }) => h.li([], [t.invalidAllianceName(max)]),
-      EmptyRoster: () => h.li([], [t.emptyRoster]),
-      DuplicateNames: ({ names }) => h.li([], [t.duplicateNames, nameList(names, h)]),
-      TooManyNames: ({ count, max }) => h.li([], [t.tooManyNames(count, max)]),
-      NameTooLong: ({ name, max }) => h.li([], [t.nameTooLong(max), nameList([name], h)]),
-      InvalidPin: ({ min, max }) => h.li([], [t.invalidPin(min, max)]),
-    }),
-  );
-
-const linkView = (label: string, path: string, origin: string, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class('flex flex-col gap-1')],
-    [
-      h.p([h.Class('font-semibold')], [label]),
-      h.a([h.Href(path), h.Class(linkStyle), h.Dir('ltr')], [`${origin}${path}`]),
-    ],
-  );
 
 const creationView = (creation: Creation, t: Messages, h: HtmlBuilder<Message>): Html =>
   Creation.match(creation, {
@@ -930,6 +960,16 @@ const rosterPickerView = (
 ): Html => {
   // Matches exactly what was typed: no case folding and no conversion between alphabets.
   const matching = Array.filter(found.roster, ({ name }) => name.includes(found.search));
+  // A closed poll takes no responses: the names are not offered. (The results for players are #31.)
+  if (found.closed) {
+    return h.div(
+      [h.Class('flex flex-col gap-3')],
+      [
+        h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
+        h.p([h.Role('status'), h.Class('border border-amber-700 p-3')], [t.pollClosedNotice]),
+      ],
+    );
+  }
   return h.div(
     [h.Class('flex flex-col gap-3')],
     [
@@ -1367,10 +1407,20 @@ const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
   Page.match(model.page, {
     Home: (home) => homeView(home, model.origin, t, h),
     Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, t, h)]),
-    Manage: () =>
+    Manage: ({ code, manage }) =>
       h.main(
         [h.Class(mainStyle)],
-        [h.h1([h.Class('text-2xl font-bold')], [t.manageHeading]), h.p([], [t.manageUnavailable])],
+        [
+          h.h1([h.Class('text-2xl font-bold')], [t.manageHeading]),
+          // The results for the poll creator go here, above the controls.
+          h.submodel({
+            slotId: `manage-${code}`,
+            view: Manage.view,
+            model: manage,
+            viewInputs: { origin: model.origin, language: model.language },
+            toParentMessage: (message) => Message.GotManageMessage({ message }),
+          }),
+        ],
       ),
     NotFound: () =>
       h.main(

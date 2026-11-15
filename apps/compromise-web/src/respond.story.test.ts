@@ -22,6 +22,7 @@ const pollModel = (step: object = { _tag: 'Picking', saved: false }, search = ''
       allianceName: 'Dawn',
       roster,
       responseCount: 1,
+      closed: false,
       search,
       pin: '1234',
       step,
@@ -363,6 +364,7 @@ describe('submitting', () => {
             { id: 'b', name: 'Ben', responded: true },
           ],
           responseCount: 2,
+          closed: false,
         }),
       ),
       model((current) => {
@@ -411,10 +413,33 @@ describe('refreshing the roster', () => {
     story(
       update,
       given(pollModel({ _tag: 'Picking', saved: false }, 'An')),
-      message(Message.SucceededFetchPoll({ allianceName: 'Dawn', roster, responseCount: 1 })),
+      message(
+        Message.SucceededFetchPoll({
+          allianceName: 'Dawn',
+          roster,
+          responseCount: 1,
+          closed: false,
+        }),
+      ),
       model((current) => {
         if (current.page._tag !== 'Poll' || current.page.lookup._tag !== 'Found') throw new Error();
         expect(current.page.lookup.search).toBe('An');
+      }),
+    );
+  });
+
+  test('a poll closed while the player filled the form leaves the form and shows it as closed', () => {
+    story(
+      update,
+      given(respondingModel({ ...blankForm('Europe/Lisbon', NOW), rows: evening })),
+      message(Message.ClickedConfirmTimeZone()),
+      message(Message.SubmittedResponse()),
+      Command.resolve(SubmitResponse, Message.RejectedSubmitResponseClosed()),
+      Command.expectNone(),
+      model((current) => {
+        if (current.page._tag !== 'Poll' || current.page.lookup._tag !== 'Found') throw new Error();
+        expect(current.page.lookup.closed).toBe(true);
+        expect(current.page.lookup.step._tag).toBe('Picking');
       }),
     );
   });

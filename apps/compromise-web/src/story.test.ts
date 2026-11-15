@@ -13,6 +13,7 @@ import {
   SavePin,
   update,
 } from './main';
+import { FetchManagedPoll, Message as ManageMessage } from './Manage';
 
 const homeModel: Model = {
   language: 'en',
@@ -146,6 +147,7 @@ const found = Message.SucceededFetchPoll({
   allianceName: 'Dawn',
   roster: [{ id: 'a', name: 'Ana', responded: false }],
   responseCount: 0,
+  closed: false,
 });
 
 const openPoll = (code = 'abc234') => message(Message.ChangedUrl({ url: urlTo(`/poll/${code}`) }));
@@ -188,6 +190,7 @@ describe('opening a poll link', () => {
             allianceName: 'Dawn',
             search: 'An',
             responseCount: 0,
+            closed: false,
             pin: '1234',
           },
         });
@@ -317,14 +320,20 @@ describe('opening a poll link', () => {
     );
   });
 
-  test('a management URL carries the code and the key', () => {
+  test('a management URL carries the code and the key, and reads the poll with the key', () => {
     story(
       update,
       given(homeModel),
       message(Message.ChangedUrl({ url: urlTo('/poll/abc234/manage', Option.some('key=s3cret')) })),
+      Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
       Command.expectNone(),
       model((current) => {
-        expect(current.page).toMatchObject({ _tag: 'Manage', code: 'abc234', key: 's3cret' });
+        expect(current.page).toMatchObject({
+          _tag: 'Manage',
+          code: 'abc234',
+          key: 's3cret',
+          manage: { code: 'abc234', key: 's3cret', load: { _tag: 'Failed', reason: 'WrongKey' } },
+        });
       }),
     );
   });

@@ -140,7 +140,5 @@ export const validateRosterName = (
   const problems = rosterProblems([...others, trimmed]).filter(
     (problem) => problem._tag !== 'NameTooLong' || problem.name === trimmed,
   );
-  return problems.length > 0
-    ? { _tag: 'Invalid', problems }
-    : { _tag: 'Valid', name: trimmed };
+  return problems.length > 0 ? { _tag: 'Invalid', problems } : { _tag: 'Valid', name: trimmed };
 };

@@ -294,15 +294,15 @@ export const makePlayerHandlers = (store: PollStore) =>
       ),
   );
 
+const notFound = (code: string) => Effect.fail(new PollNotFound({ code }));
+const noSuchName = (entryId: string) => Effect.fail(new NoSuchName({ entryId }));
+
 /**
  * Behind the management gate: see `ManagementGate`. A new management endpoint's handler goes here.
  * Every handler fails with `PollNotFound` when its poll turns out to be missing, so a poll deleted
  * between the gate and the handler is reported as it is.
  */
 export const makeManagementHandlers = (store: PollStore) => {
-  const notFound = (code: string) => Effect.fail(new PollNotFound({ code }));
-  const noSuchName = (entryId: string) => Effect.fail(new NoSuchName({ entryId }));
-
   /** Turns a roster change into its entry, or into the typed failure it stands for. */
   const settled = (
     code: string,

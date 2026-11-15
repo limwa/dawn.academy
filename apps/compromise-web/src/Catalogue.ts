@@ -95,9 +95,61 @@ export interface Messages {
   readonly submitResponse: string;
   readonly savingResponse: string;
   readonly saveFailed: string;
+  readonly pollClosedNotice: string;
 
   readonly manageHeading: string;
-  readonly manageUnavailable: string;
+  readonly managementLinkInvalid: string;
+  readonly actionFailed: string;
+  readonly savingChanges: string;
+  readonly changeRefusedHeading: string;
+  readonly emptyName: string;
+  readonly cancel: string;
+  readonly linksHeading: string;
+
+  readonly openingHeading: string;
+  readonly pollIsOpen: string;
+  readonly pollIsClosed: string;
+  readonly openMeans: string;
+  readonly closedMeans: string;
+  readonly closePoll: string;
+  readonly reopenPoll: string;
+
+  readonly settingsHeading: string;
+  readonly currentPinLabel: string;
+  readonly currentPinHint: string;
+  readonly saveSettings: string;
+  readonly settingsSaved: string;
+  readonly settingsFailed: string;
+
+  readonly rosterHeading: string;
+  readonly renameName: string;
+  readonly removeName: string;
+  readonly renameLabel: string;
+  readonly saveName: string;
+  readonly nameSaveFailed: string;
+  readonly removeNameWarning: string;
+  readonly confirmRemoveName: string;
+  readonly addNameLabel: string;
+  readonly addName: string;
+  readonly nameAdded: string;
+
+  readonly responsesHeading: string;
+  readonly noResponsesYet: string;
+  readonly readResponse: string;
+  readonly closeResponse: string;
+  readonly noResponseYet: string;
+  readonly firstSubmitted: string;
+  readonly lastChanged: string;
+  readonly deleteResponse: string;
+  readonly deleteResponseWarning: string;
+  readonly confirmDeleteResponse: string;
+
+  readonly deletePollHeading: string;
+  readonly deletePollHint: string;
+  readonly deletePollWarning: string;
+  readonly confirmDeletePoll: string;
+  readonly deletePoll: string;
+  readonly pollDeleted: string;
 }
 
 type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { readonly other: string };
@@ -130,6 +182,7 @@ const en: Messages = {
   tooManyNames: (count, max) => `The roster has ${count} names. It can have at most ${max}.`,
   nameTooLong: (max) => `Names can be at most ${max} characters. This name is too long:`,
   invalidPin: (min, max) => `The PIN must be ${min} to ${max} digits.`,
+  emptyName: 'A name cannot be blank.',
 
   pollCreatedHeading: 'Poll created',
   pollLinkLabel: 'Poll link: share this with your alliance',
@@ -194,9 +247,65 @@ const en: Messages = {
   submitResponse: 'Submit response',
   savingResponse: 'Saving…',
   saveFailed: 'Could not save your response. Try again.',
+  pollClosedNotice: 'This poll is closed. It no longer takes new responses or changes.',
 
   manageHeading: 'Manage poll',
-  manageUnavailable: 'Managing a poll is not available yet.',
+  managementLinkInvalid:
+    'This management link is not valid. Use the management link you saved when you created the poll.',
+  actionFailed: 'That did not go through. Try again.',
+  savingChanges: 'Saving…',
+  changeRefusedHeading: 'That change cannot be saved:',
+  cancel: 'Cancel',
+  linksHeading: 'Links',
+
+  openingHeading: 'Taking responses',
+  pollIsOpen: 'The poll is open.',
+  pollIsClosed: 'The poll is closed.',
+  openMeans: 'Players can respond and correct their responses.',
+  closedMeans:
+    'Players cannot respond or change a response. You can still change everything here, and you can reopen the poll.',
+  closePoll: 'Close the poll',
+  reopenPoll: 'Reopen the poll',
+
+  settingsHeading: 'Settings',
+  currentPinLabel: 'PIN',
+  currentPinHint:
+    'This is the current PIN. Changing it locks every player out until they enter the new one. 4 to 8 digits.',
+  saveSettings: 'Save settings',
+  settingsSaved: 'Saved.',
+  settingsFailed: 'Could not save the settings. Try again.',
+
+  rosterHeading: 'Roster',
+  renameName: 'Rename',
+  removeName: 'Remove',
+  renameLabel: 'New name',
+  saveName: 'Save name',
+  nameSaveFailed: 'Could not save the name. Try again.',
+  removeNameWarning: 'This name has a response. Removing the name deletes its response for good.',
+  confirmRemoveName: 'Remove the name and its response',
+  addNameLabel: 'Add a name',
+  addName: 'Add name',
+  nameAdded: 'Name added.',
+
+  responsesHeading: 'Responses',
+  noResponsesYet: 'Nobody has responded yet.',
+  readResponse: 'Read',
+  closeResponse: 'Close this response',
+  noResponseYet: 'This name has no response.',
+  firstSubmitted: 'First submitted',
+  lastChanged: 'Last changed',
+  deleteResponse: 'Delete this response',
+  deleteResponseWarning: 'Delete this response for good? The name stays on the roster.',
+  confirmDeleteResponse: 'Delete the response',
+
+  deletePollHeading: 'Delete the poll',
+  deletePollHint:
+    'Deleting removes the roster, every response and both links, for good. This cannot be undone.',
+  deletePollWarning:
+    'Delete this poll and everything in it for good? Both links will report no such poll.',
+  confirmDeletePoll: 'Delete the poll for good',
+  deletePoll: 'Delete the poll',
+  pollDeleted: 'The poll was deleted. Both links now report no such poll.',
 };
 
 /** Declared as a record over every language, so adding a language to `Language` demands its text. */
