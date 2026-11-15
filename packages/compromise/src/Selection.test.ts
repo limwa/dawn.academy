@@ -225,7 +225,7 @@ describe('tieRuns', () => {
     });
   });
 
-  it('does not extend over a slot with a different score', () => {
+  it('does not extend over a slot with a different expected attendance', () => {
     const players = [
       responder('a', { '08:00': 'always', '08:05': 'usually' }),
       responder('b', { '18:00': 'always' }),
@@ -383,6 +383,6 @@ describe('select', () => {
     slotCounts(players);
     const elapsed = performance.now() - start;
     console.info(`full search, 100 players: ${elapsed.toFixed(0)} ms`);
-    expect(elapsed).toBeLessThan(1000);
+    expect(elapsed).toBeLessThan(300);
   });
 });
