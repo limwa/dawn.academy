@@ -1,6 +1,7 @@
 import {
   CompromiseApi,
   InvalidPollInput,
+  ManagementGate,
   managementKeyHeader,
   pinHeader,
   PlayerGate,
@@ -15,6 +16,7 @@ import { normalise } from '@dawn.academy/compromise/Availability';
 import { generateManagementKey, hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import { claimFreshPollCode } from '@dawn.academy/compromise/PollCode';
 import { validatePollInput } from '@dawn.academy/compromise/PollInput';
+import { computeResults, type ResultsResponse } from '@dawn.academy/compromise/Results';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
@@ -72,6 +74,14 @@ export type ResponseLookup =
   /** `response` is null while the name has not responded. */
   | { readonly _tag: 'Found'; readonly response: StoredResponse | null };
 
+/** What the results of a poll are computed from. */
+export interface ResultsSource {
+  readonly allianceName: string;
+  /** In roster order. */
+  readonly roster: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly responses: ReadonlyArray<ResultsResponse>;
+}
+
 /** Where polls live. In production, one Durable Object per code. */
 export interface PollStore {
   /** Resolves to false, storing nothing, when the code is already in use. */
@@ -89,6 +99,12 @@ export interface PollStore {
   readonly get: (code: string) => Effect.Effect<StoredPoll | null>;
   readonly getResponse: (code: string, entryId: string) => Effect.Effect<ResponseLookup>;
   /**
+   * Everything the results are computed from, in one read: the roster in order and every stored
+   * response, without the times they were stored at. Resolves to null when nobody created a poll
+   * under this code. Callers have passed the management gate.
+   */
+  readonly getResultsInput: (code: string) => Effect.Effect<ResultsSource | null>;
+  /**
    * Stores the response of one roster entry. The first one sets the first-submitted time; every
    * one sets the last-changed time, both to `now` (milliseconds since the epoch).
    */
@@ -101,13 +117,15 @@ export interface PollStore {
 }
 
 /**
- * The gate itself, for every endpoint in `PlayerGroup`. It reads the PIN or the management secret
- * from the request headers and the poll code from the route. It fails with `PollNotFound` for a code
- * nobody created, before looking at any credential, and with `WrongPin` unless the poll's object
- * accepts them. A route without a `:code` is refused too, so the gate fails closed.
+ * The gate itself. It reads the credentials from the request headers and the poll code from the
+ * route. It fails with `PollNotFound` for a code nobody created, before looking at any credential,
+ * and with `WrongPin` unless the poll's object accepts them. A route without a `:code` is refused
+ * too, so the gate fails closed. `acceptPin` says whether the PIN counts: the management key always
+ * does.
  */
-export const makePlayerGate = (store: PollStore) =>
-  Layer.succeed(PlayerGate, (httpEffect) =>
+const gate =
+  (store: PollStore, acceptPin: boolean) =>
+  <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const { code } = yield* HttpRouter.params;
@@ -115,7 +133,7 @@ export const makePlayerGate = (store: PollStore) =>
 
       const managementKey = request.headers[managementKeyHeader];
       const presented: PresentedCredentials = {
-        pin: request.headers[pinHeader],
+        pin: acceptPin ? request.headers[pinHeader] : undefined,
         managementKeyHash:
           managementKey === undefined
             ? undefined
@@ -125,8 +143,19 @@ export const makePlayerGate = (store: PollStore) =>
       if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
       if (decision === 'refused') return yield* Effect.fail(new WrongPin());
       return yield* httpEffect;
-    }),
-  );
+    });
+
+/**
+ * The gate of every endpoint in `PlayerGroup`: the poll's PIN or its management secret opens it.
+ */
+export const makePlayerGate = (store: PollStore) => Layer.succeed(PlayerGate, gate(store, true));
+
+/**
+ * The gate of every endpoint in `ManagementGroup`: only the poll's management secret opens it. The
+ * PIN is ignored, even the right one.
+ */
+export const makeManagementGate = (store: PollStore) =>
+  Layer.succeed(ManagementGate, gate(store, false));
 
 /** Open to anyone. */
 export const makePollHandlers = (store: PollStore) =>
@@ -202,12 +231,34 @@ export const makePlayerHandlers = (store: PollStore) =>
   );
 
 /**
- * The whole API: every group's handlers and the gate that guards the player group. The Worker
- * serves exactly this and the gate tests drive exactly this. It still needs the platform services.
+ * Behind the management gate: see `ManagementGate`. A new management endpoint's handler goes here.
+ */
+export const makeManagementHandlers = (store: PollStore) =>
+  HttpApiBuilder.group(CompromiseApi, 'management', (group) =>
+    group.handle('getResults', ({ params }) =>
+      Effect.gen(function* () {
+        const found = yield* store.getResultsInput(params.code);
+        if (found === null) return yield* Effect.fail(new PollNotFound({ code: params.code }));
+        const now = yield* Clock.currentTimeMillis;
+        return {
+          allianceName: found.allianceName,
+          // Slot rules are not stored yet: no slot is disabled.
+          ...computeResults({ ...found, disabled: new Set(), now: new Date(now) }),
+        };
+      }),
+    ),
+  );
+
+/**
+ * The whole API: every group's handlers and the gates that guard the player and management
+ * groups. The Worker serves exactly this and the gate tests drive exactly this. It still needs the
+ * platform services.
  */
 export const makeApiLayer = (store: PollStore) =>
   HttpApiBuilder.layer(CompromiseApi).pipe(
     Layer.provide(makePollHandlers(store)),
     Layer.provide(makePlayerHandlers(store)),
+    Layer.provide(makeManagementHandlers(store)),
     Layer.provide(makePlayerGate(store)),
+    Layer.provide(makeManagementGate(store)),
   );

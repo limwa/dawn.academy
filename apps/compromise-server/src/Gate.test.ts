@@ -14,7 +14,8 @@ import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
  * endpoint is gated unless somebody names it here on purpose.
  */
 const openEndpoints = ['createPoll'];
-const gateId = 'compromise/PlayerGate';
+const playerGateId = 'compromise/PlayerGate';
+const managementGateId = 'compromise/ManagementGate';
 
 const disposers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -51,32 +52,58 @@ const setup = async () => {
   return { ...memory, call, code, managementKey };
 };
 
-/** Every endpoint of the API, read from the contract itself. */
-const endpoints = (): ReadonlyArray<{
+/** Which gates an endpoint sits behind. */
+interface Reflected {
   endpoint: HttpApiEndpoint.Top;
+  /** Whether the PIN gate covers it: the PIN or the management key opens it. */
+  player: boolean;
+  /** Whether the management gate covers it: only the management key opens it. */
+  management: boolean;
+  /** Behind either gate. */
   gated: boolean;
-}> => {
-  const found: Array<{ endpoint: HttpApiEndpoint.Top; gated: boolean }> = [];
+}
+
+/** Every endpoint of the API, read from the contract itself. */
+const endpoints = (): ReadonlyArray<Reflected> => {
+  const found: Array<Reflected> = [];
   HttpApi.reflect(CompromiseApi, {
     onGroup: () => undefined,
     onEndpoint: ({ endpoint, middleware }) => {
-      found.push({ endpoint, gated: [...middleware].some((m) => m.key === gateId) });
+      const keys = [...middleware].map((m) => m.key);
+      const player = keys.includes(playerGateId);
+      const management = keys.includes(managementGateId);
+      found.push({ endpoint, player, management, gated: player || management });
     },
   });
   return found;
 };
 
 const gatedEndpoints = () => endpoints().filter(({ gated }) => gated);
+const playerEndpoints = () => endpoints().filter(({ player }) => player);
+const managementEndpoints = () => endpoints().filter(({ management }) => management);
 
 /** A request path for an endpoint, aimed at the poll with this code. */
 const pathFor = (endpoint: HttpApiEndpoint.Top, code: string): string =>
   endpoint.path.replace(':code', code).replace(/:[A-Za-z]+/g, 'x');
 
 describe('what is gated', () => {
-  test('every endpoint is behind the gate unless it is on the open list', () => {
+  test('every endpoint is behind a gate unless it is on the open list', () => {
     const all = endpoints();
     expect(all.filter(({ gated }) => !gated).map(({ endpoint }) => endpoint.identifier)).toEqual(
       openEndpoints,
+    );
+  });
+
+  test('no endpoint sits behind both gates, so a gate cannot widen the other', () => {
+    expect(endpoints().filter(({ player, management }) => player && management)).toEqual([]);
+  });
+
+  test('the results are among the management endpoints, and reachable by no other gate', () => {
+    expect(managementEndpoints().map(({ endpoint }) => endpoint.identifier)).toContain(
+      'getResults',
+    );
+    expect(playerEndpoints().map(({ endpoint }) => endpoint.identifier)).not.toContain(
+      'getResults',
     );
   });
 
@@ -97,7 +124,7 @@ describe('every gated endpoint', () => {
       expect(response.status, endpoint.identifier).toBe(401);
       expect(await response.json(), endpoint.identifier).toMatchObject({ _tag: 'WrongPin' });
     }
-    expect(calls.get).toBe(0);
+    expect(calls).toEqual({ get: 0, results: 0 });
   });
 
   test('refuses a wrong PIN, and the response carries nothing about the poll', async () => {
@@ -152,12 +179,12 @@ describe('every gated endpoint', () => {
         });
       }
     }
-    expect(calls.get).toBe(0);
+    expect(calls).toEqual({ get: 0, results: 0 });
   });
 
-  test('lets the right PIN through', async () => {
+  test('lets the right PIN through the player endpoints', async () => {
     const { call, code } = await setup();
-    for (const { endpoint } of gatedEndpoints()) {
+    for (const { endpoint } of playerEndpoints()) {
       const response = await call(endpoint.method, pathFor(endpoint, code), {
         [pinHeader]: '1234',
       });
@@ -173,6 +200,119 @@ describe('every gated endpoint', () => {
       });
       expect(response.status, endpoint.identifier).not.toBe(401);
     }
+  });
+});
+
+describe('every management endpoint', () => {
+  test('there is at least one, addressed by a poll code', () => {
+    const found = managementEndpoints();
+    expect(found.length).toBeGreaterThan(0);
+    for (const { endpoint } of found) expect(endpoint.path, endpoint.identifier).toContain(':code');
+  });
+
+  test('refuses the poll’s own PIN: the PIN is for players, not for the poll creator', async () => {
+    const { call, code, calls } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      const response = await call(endpoint.method, pathFor(endpoint, code), {
+        [pinHeader]: '1234',
+      });
+      expect(response.status, endpoint.identifier).toBe(401);
+      expect(await response.json(), endpoint.identifier).toMatchObject({ _tag: 'WrongPin' });
+    }
+    expect(calls).toEqual({ get: 0, results: 0 });
+  });
+
+  test('refuses the right PIN beside a wrong management key', async () => {
+    const { call, code } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      const response = await call(endpoint.method, pathFor(endpoint, code), {
+        [pinHeader]: '1234',
+        [managementKeyHeader]: 'not-the-key',
+      });
+      expect(response.status, endpoint.identifier).toBe(401);
+    }
+  });
+
+  test('refuses an empty management key', async () => {
+    const { call, code } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      const response = await call(endpoint.method, pathFor(endpoint, code), {
+        [managementKeyHeader]: '',
+      });
+      expect(response.status, endpoint.identifier).toBe(401);
+    }
+  });
+
+  test('lets the right management key through, with or without the PIN beside it', async () => {
+    const { call, code, managementKey } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      for (const extra of [{}, { [pinHeader]: '9999' }]) {
+        const response = await call(endpoint.method, pathFor(endpoint, code), {
+          [managementKeyHeader]: managementKey,
+          ...extra,
+        });
+        expect(response.status, endpoint.identifier).toBe(200);
+      }
+    }
+  });
+});
+
+describe('results through the management gate', () => {
+  const resultsPath = (code: string) => `/api/polls/${code}/manage/results`;
+  const put = (call: Awaited<ReturnType<typeof setup>>['call'], code: string, id: string) =>
+    call(
+      'PUT',
+      `/api/polls/${code}/responses/${id}`,
+      { [pinHeader]: '1234' },
+      JSON.stringify({ rows: [{ from: '18:00', to: '20:00', level: 'always' }], timeZone: 'UTC' }),
+    );
+
+  test('says there is no result yet while nobody has responded, and lists the roster', async () => {
+    const { call, code, managementKey } = await setup();
+    const response = await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      allianceName: 'Dawn',
+      rosterSize: 2,
+      responseCount: 0,
+      noResponse: ['Ana', 'Ben'],
+      validUntil: null,
+      selection: null,
+    });
+  });
+
+  test('computes the results on every request from the stored responses', async () => {
+    const { call, code, managementKey } = await setup();
+    const read = async () =>
+      (
+        await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey })
+      ).json() as Promise<{
+        responseCount: number;
+        noResponse: string[];
+        selection: { options: Array<{ attendance: number }> } | null;
+      }>;
+    expect((await read()).selection).toBeNull();
+
+    await put(call, code, 'id-0');
+    const one = await read();
+    expect(one.responseCount).toBe(1);
+    expect(one.noResponse).toEqual(['Ben']);
+    expect(one.selection?.options[0]?.attendance).toBe(1);
+
+    await put(call, code, 'id-1');
+    const two = await read();
+    expect(two.responseCount).toBe(2);
+    expect(two.noResponse).toEqual([]);
+    expect(two.selection?.options[0]?.attendance).toBe(2);
+  });
+
+  test('keeps no results of its own: the stored poll holds only responses', async () => {
+    const { call, code, managementKey, created } = await setup();
+    await put(call, code, 'id-0');
+    await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey });
+    const held = created.get(code)!;
+    expect(Object.keys(held).sort()).toEqual(['poll', 'responses']);
+    expect(held.responses.size).toBe(1);
   });
 });
 

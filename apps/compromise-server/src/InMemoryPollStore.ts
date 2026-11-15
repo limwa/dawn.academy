@@ -14,7 +14,7 @@ export interface Held {
 /** An in-memory store standing in for the poll objects, for tests. */
 export const makeInMemoryPollStore = () => {
   const created = new Map<string, Held>();
-  const calls = { get: 0 };
+  const calls = { get: 0, results: 0 };
   const idOf = (index: number) => `id-${index}`;
   const store: PollStore = {
     create: (code, poll) =>
@@ -52,6 +52,21 @@ export const makeInMemoryPollStore = () => {
           return { _tag: 'NoSuchName' } as const;
         }
         return { _tag: 'Found', response: held.responses.get(entryId) ?? null } as const;
+      }),
+    getResultsInput: (code) =>
+      Effect.sync(() => {
+        calls.results += 1;
+        const held = created.get(code);
+        if (held === undefined) return null;
+        return {
+          allianceName: held.poll.allianceName,
+          roster: held.poll.names.map((name, index) => ({ id: idOf(index), name })),
+          responses: [...held.responses].map(([entryId, { rows, timeZone }]) => ({
+            entryId,
+            rows,
+            timeZone,
+          })),
+        };
       }),
     putResponse: (code, entryId, response, now) =>
       Effect.sync(() => {

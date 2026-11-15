@@ -2,6 +2,7 @@ import {
   CompromiseApi,
   InvalidPollInput,
   InvalidTimeZone,
+  ManagementGate,
   PlayerGate,
   NoSuchName,
   PollNotFound,
@@ -20,7 +21,10 @@ import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
 const makeStore = makeInMemoryPollStore;
 
 /** These tests drive the handlers alone: the gate is tested through the whole API in `Gate.test.ts`. */
-const openGate = Layer.succeed(PlayerGate, (httpEffect) => httpEffect);
+const openGate = Layer.mergeAll(
+  Layer.succeed(PlayerGate, (httpEffect) => httpEffect),
+  Layer.succeed(ManagementGate, (httpEffect) => httpEffect),
+);
 
 const makeClient = HttpApiTest.groups(CompromiseApi, ['polls', 'player']);
 
