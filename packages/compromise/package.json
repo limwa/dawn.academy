@@ -30,6 +30,12 @@
       "import": "./dist/Selection.js",
       "default": "./dist/Selection.js"
     },
+    "./SlotRules": {
+      "@dawn.academy/source": "./src/SlotRules.ts",
+      "types": "./dist/SlotRules.d.ts",
+      "import": "./dist/SlotRules.js",
+      "default": "./dist/SlotRules.js"
+    },
     "./Results": {
       "@dawn.academy/source": "./src/Results.ts",
       "types": "./dist/Results.d.ts",
