@@ -27,16 +27,48 @@
   "nx": {
     "targets": {
       "dev": {
-        "continuous": true
+        "continuous": true,
+        "dependsOn": [
+          {
+            "projects": [
+              "@dawn.academy/compromise"
+            ],
+            "target": "build"
+          }
+        ]
       },
       "plan": {
-        "cache": false
+        "cache": false,
+        "dependsOn": [
+          {
+            "projects": [
+              "@dawn.academy/compromise"
+            ],
+            "target": "build"
+          }
+        ]
       },
       "deploy": {
-        "cache": false
+        "cache": false,
+        "dependsOn": [
+          {
+            "projects": [
+              "@dawn.academy/compromise"
+            ],
+            "target": "build"
+          }
+        ]
       },
       "destroy": {
-        "cache": false
+        "cache": false,
+        "dependsOn": [
+          {
+            "projects": [
+              "@dawn.academy/compromise"
+            ],
+            "target": "build"
+          }
+        ]
       }
     }
   }
