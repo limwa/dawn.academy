@@ -1,0 +1,23 @@
+{
+  "name": "@dawn.academy/compromise",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    "./Placeholder": {
+      "@dawn.academy/source": "./src/Placeholder.ts",
+      "types": "./dist/Placeholder.d.ts",
+      "import": "./dist/Placeholder.js",
+      "default": "./dist/Placeholder.js"
+    }
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  }
+}
