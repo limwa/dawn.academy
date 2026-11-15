@@ -1,5 +1,7 @@
 import * as Schema from 'effect/Schema';
 
+import { SlotRuleProblem, type SlotRuleInput, validateSlotRules } from './SlotRules.js';
+
 export const MAX_ALLIANCE_NAME_LENGTH = 60;
 export const MAX_PLAYER_NAME_LENGTH = 40;
 export const MAX_ROSTER_SIZE = 100;
@@ -12,6 +14,8 @@ export interface PollInput {
   /** The roster pasted as one name per line. */
   readonly roster: string;
   readonly pin: string;
+  /** The slot rules, added at creation or later. None when left out. */
+  readonly slotRules?: ReadonlyArray<SlotRuleInput> | undefined;
 }
 
 /** Why a poll input was refused. Each problem carries what a message needs to name it. */
@@ -23,6 +27,7 @@ export const PollInputProblem = Schema.Union([
   Schema.TaggedStruct('TooManyNames', { count: Schema.Number, max: Schema.Number }),
   Schema.TaggedStruct('NameTooLong', { name: Schema.String, max: Schema.Number }),
   Schema.TaggedStruct('InvalidPin', { min: Schema.Number, max: Schema.Number }),
+  ...SlotRuleProblem.members,
 ]);
 export type PollInputProblem = typeof PollInputProblem.Type;
 
@@ -33,6 +38,7 @@ export type PollInputResult =
         readonly allianceName: string;
         readonly names: ReadonlyArray<string>;
         readonly pin: string;
+        readonly slotRules: ReadonlyArray<SlotRuleInput>;
       };
     }
   | { readonly _tag: 'Invalid'; readonly problems: ReadonlyArray<PollInputProblem> };
@@ -66,6 +72,14 @@ const allianceNameProblems = (allianceName: string): ReadonlyArray<PollInputProb
 const pinProblems = (pin: string): ReadonlyArray<PollInputProblem> =>
   PIN_PATTERN.test(pin) ? [] : [{ _tag: 'InvalidPin', min: MIN_PIN_LENGTH, max: MAX_PIN_LENGTH }];
 
+/** The rules for a list of slot rules, as problems of a poll input. */
+export const slotRuleProblems = (
+  rules: ReadonlyArray<SlotRuleInput>,
+): ReadonlyArray<PollInputProblem> => {
+  const result = validateSlotRules(rules);
+  return result._tag === 'Valid' ? [] : result.problems;
+};
+
 /** The size and duplicate rules for a whole roster. The same rules apply to a roster that changes later. */
 const rosterProblems = (names: ReadonlyArray<string>): ReadonlyArray<PollInputProblem> => {
   const problems: Array<PollInputProblem> = [];
@@ -92,16 +106,18 @@ const rosterProblems = (names: ReadonlyArray<string>): ReadonlyArray<PollInputPr
 export const validatePollInput = (input: PollInput): PollInputResult => {
   const allianceName = input.allianceName.trim();
   const names = parseRoster(input.roster);
+  const slotRules = input.slotRules ?? [];
   const problems: Array<PollInputProblem> = [
     ...allianceNameProblems(allianceName),
     ...(names.length === 0 ? [{ _tag: 'EmptyRoster' } as const] : []),
     ...rosterProblems(names),
     ...pinProblems(input.pin),
+    ...slotRuleProblems(slotRules),
   ];
 
   return problems.length > 0
     ? { _tag: 'Invalid', problems }
-    : { _tag: 'Valid', value: { allianceName, names, pin: input.pin } };
+    : { _tag: 'Valid', value: { allianceName, names, pin: input.pin, slotRules } };
 };
 
 /** What the poll creator can change on a poll's settings. */

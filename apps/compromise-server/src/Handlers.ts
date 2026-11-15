@@ -8,6 +8,7 @@ import {
   PollClosed,
   InvalidTimeZone,
   type ManagedResponse,
+  type ManagedSlotRule,
   NoSuchName,
   PollNotFound,
   type ResponseBody,
@@ -23,6 +24,13 @@ import {
   validateSettings,
 } from '@dawn.academy/compromise/PollInput';
 import { computeResults, type ResultsResponse } from '@dawn.academy/compromise/Results';
+import {
+  answeredBefore,
+  type SlotRule,
+  type SlotRuleInput,
+  stampRules,
+  validateSlotRules,
+} from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
@@ -39,6 +47,8 @@ export interface NewPoll {
   /** Only the hash of the management secret is ever stored. */
   readonly managementKeyHash: string;
   readonly names: ReadonlyArray<string>;
+  /** Each stamped with the time it was added. */
+  readonly slotRules: ReadonlyArray<SlotRule>;
 }
 
 export interface StoredPoll {
@@ -46,11 +56,14 @@ export interface StoredPoll {
   readonly roster: ReadonlyArray<RosterEntry>;
   readonly responseCount: number;
   readonly closed: boolean;
+  readonly slotRules: ReadonlyArray<SlotRule>;
 }
 
 /** A poll as the poll creator reads it: what a player reads, and the PIN. */
 export interface StoredManagedPoll extends StoredPoll {
   readonly pin: string;
+  /** When each response was last changed, in milliseconds since the epoch. These never leave the server as they are. */
+  readonly lastChangedTimes: ReadonlyArray<number>;
 }
 
 /** What a request brought to prove it may open a poll. The management secret is only ever handled as its hash. */
@@ -105,6 +118,7 @@ export interface ResultsSource {
   /** In roster order. */
   readonly roster: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly responses: ReadonlyArray<ResultsResponse>;
+  readonly slotRules: ReadonlyArray<SlotRule>;
 }
 
 /** Where polls live. In production, one Durable Object per code. */
@@ -150,6 +164,22 @@ export interface PollStore {
     settings: { readonly allianceName: string; readonly pin: string },
   ) => Effect.Effect<'NoSuchPoll' | 'Saved'>;
   readonly setClosed: (code: string, closed: boolean) => Effect.Effect<'NoSuchPoll' | 'Saved'>;
+  /**
+   * Replaces the rules. A rule identical to a stored one keeps the time it was added; the rest are
+   * stamped `now`. Reading the stored rules and writing the new ones is one step inside the
+   * object. Resolves to the rules as stored, with when each response was last changed.
+   */
+  readonly updateSlotRules: (
+    code: string,
+    rules: ReadonlyArray<SlotRuleInput>,
+    now: number,
+  ) => Effect.Effect<
+    | 'NoSuchPoll'
+    | {
+        readonly rules: ReadonlyArray<SlotRule>;
+        readonly lastChangedTimes: ReadonlyArray<number>;
+      }
+  >;
   /** The roster rules are checked inside the object, against the roster as it is at that moment. */
   readonly addName: (code: string, name: string) => Effect.Effect<RosterChange>;
   /** The name keeps its identifier, and so its response. */
@@ -221,14 +251,22 @@ export const makePollHandlers = (store: PollStore) =>
         if (result._tag === 'Invalid') {
           return yield* Effect.fail(new InvalidPollInput({ problems: result.problems }));
         }
-        const { allianceName, names, pin } = result.value;
+        const { allianceName, names, pin, slotRules } = result.value;
+        const now = yield* Clock.currentTimeMillis;
+        const stamped = stampRules([], slotRules, now);
 
         // One secret for the poll, however many codes are tried.
         const managementKey = yield* Effect.promise(generateManagementKey);
         const managementKeyHash = yield* Effect.promise(() => hashManagementKey(managementKey));
 
         const code = yield* claimFreshPollCode((candidate) =>
-          store.create(candidate, { allianceName, pin, managementKeyHash, names }),
+          store.create(candidate, {
+            allianceName,
+            pin,
+            managementKeyHash,
+            names,
+            slotRules: stamped,
+          }),
         );
         return { code, managementKey };
       }).pipe(Effect.catchTag('NoFreePollCode', Effect.die)),
@@ -240,15 +278,20 @@ export const makePlayerHandlers = (store: PollStore) =>
   HttpApiBuilder.group(CompromiseApi, 'player', (group) =>
     group
       .handle('getPoll', ({ params }) =>
-        store
-          .get(params.code)
-          .pipe(
-            Effect.flatMap((found) =>
-              found === null
-                ? Effect.fail(new PollNotFound({ code: params.code }))
-                : Effect.succeed(found),
-            ),
+        store.get(params.code).pipe(
+          Effect.flatMap((found) =>
+            found === null
+              ? Effect.fail(new PollNotFound({ code: params.code }))
+              : // A player reads the rules, not when they were added, and nothing the store holds beyond that.
+                Effect.succeed({
+                  allianceName: found.allianceName,
+                  roster: found.roster,
+                  responseCount: found.responseCount,
+                  closed: found.closed,
+                  slotRules: found.slotRules.map(withoutTime),
+                }),
           ),
+        ),
       )
       .handle('getResponse', ({ params }) =>
         Effect.gen(function* () {
@@ -286,6 +329,19 @@ export const makePlayerHandlers = (store: PollStore) =>
       ),
   );
 
+/** A rule without the time it was added. */
+const withoutTime = (rule: SlotRule): SlotRuleInput => {
+  const { addedAt: _addedAt, ...input } = rule;
+  return input;
+};
+
+/** The rules with how many players responded before each existed. */
+const managedRules = (
+  rules: ReadonlyArray<SlotRule>,
+  lastChangedTimes: ReadonlyArray<number>,
+): ReadonlyArray<ManagedSlotRule> =>
+  rules.map((rule) => ({ rule, answeredBefore: answeredBefore(rule.addedAt, lastChangedTimes) }));
+
 const notFound = (code: string) => Effect.fail(new PollNotFound({ code }));
 const noSuchName = (entryId: string) => Effect.fail(new NoSuchName({ entryId }));
 
@@ -319,13 +375,13 @@ export const makeManagementHandlers = (store: PollStore) => {
   return HttpApiBuilder.group(CompromiseApi, 'management', (group) =>
     group
       .handle('getManagedPoll', ({ params }) =>
-        store
-          .getManaged(params.code)
-          .pipe(
-            Effect.flatMap((found) =>
-              found === null ? notFound(params.code) : Effect.succeed(found),
-            ),
-          ),
+        store.getManaged(params.code).pipe(
+          Effect.flatMap((found) => {
+            if (found === null) return notFound(params.code);
+            const { lastChangedTimes, slotRules, ...rest } = found;
+            return Effect.succeed({ ...rest, slotRules: managedRules(slotRules, lastChangedTimes) });
+          }),
+        ),
       )
       .handle('updateSettings', ({ params, payload }) =>
         Effect.gen(function* () {
@@ -343,6 +399,18 @@ export const makeManagementHandlers = (store: PollStore) => {
           const saved = yield* store.setClosed(params.code, payload.closed);
           if (saved === 'NoSuchPoll') return yield* notFound(params.code);
           return { closed: payload.closed };
+        }),
+      )
+      .handle('updateSlotRules', ({ params, payload }) =>
+        Effect.gen(function* () {
+          const checked = validateSlotRules(payload.slotRules);
+          if (checked._tag === 'Invalid') {
+            return yield* Effect.fail(new InvalidPollInput({ problems: checked.problems }));
+          }
+          const now = yield* Clock.currentTimeMillis;
+          const saved = yield* store.updateSlotRules(params.code, payload.slotRules, now);
+          if (saved === 'NoSuchPoll') return yield* notFound(params.code);
+          return { slotRules: managedRules(saved.rules, saved.lastChangedTimes) };
         }),
       )
       .handle('addName', ({ params, payload }) =>
@@ -395,8 +463,12 @@ export const makeManagementHandlers = (store: PollStore) => {
           const now = yield* Clock.currentTimeMillis;
           return {
             allianceName: found.allianceName,
-            // Slot rules are not stored yet: no slot is disabled.
-            ...computeResults({ ...found, disabled: new Set(), now: new Date(now) }),
+            ...computeResults({
+              roster: found.roster,
+              responses: found.responses,
+              rules: found.slotRules,
+              now: new Date(now),
+            }),
           };
         }),
       ),

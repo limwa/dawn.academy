@@ -391,6 +391,7 @@ describe('reading a poll through the gate', () => {
       ],
       responseCount: 0,
       closed: false,
+      slotRules: [],
     });
   });
 

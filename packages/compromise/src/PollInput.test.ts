@@ -18,7 +18,7 @@ describe('validatePollInput', () => {
   test('accepts a well-formed poll and returns the cleaned input', () => {
     expect(validatePollInput(valid)).toEqual({
       _tag: 'Valid',
-      value: { allianceName: 'Dawn', names: ['Ana', 'Ben'], pin: '1234' },
+      value: { allianceName: 'Dawn', names: ['Ana', 'Ben'], pin: '1234', slotRules: [] },
     });
   });
 

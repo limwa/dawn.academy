@@ -1,4 +1,5 @@
 import { validateRosterName } from '@dawn.academy/compromise/PollInput';
+import { stampRules } from '@dawn.academy/compromise/SlotRules';
 import * as Effect from 'effect/Effect';
 
 import {
@@ -75,6 +76,7 @@ export const makeInMemoryPollStore = () => {
               roster: held.roster.map((entry) => publicEntry(held, entry)),
               responseCount: held.responses.size,
               closed: held.closed,
+              slotRules: held.poll.slotRules,
             };
       }),
     ),
@@ -97,6 +99,7 @@ export const makeInMemoryPollStore = () => {
         if (held === undefined) return null;
         return {
           allianceName: held.poll.allianceName,
+          slotRules: held.poll.slotRules,
           roster: held.roster.map(({ id, name }) => ({ id, name })),
           responses: [...held.responses].map(([entryId, { rows, timeZone }]) => ({
             entryId,
@@ -132,7 +135,21 @@ export const makeInMemoryPollStore = () => {
               closed: held.closed,
               roster: held.roster.map((entry) => publicEntry(held, entry)),
               responseCount: held.responses.size,
+              slotRules: held.poll.slotRules,
+              lastChangedTimes: [...held.responses.values()].map((held) => held.lastChangedAt),
             };
+      }),
+    ),
+    updateSlotRules: touching((code, rules, now) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll' as const;
+        const stored = stampRules(held.poll.slotRules, rules, now);
+        held.poll = { ...held.poll, slotRules: stored };
+        return {
+          rules: stored,
+          lastChangedTimes: [...held.responses.values()].map((response) => response.lastChangedAt),
+        };
       }),
     ),
     updateSettings: touching((code, settings) =>

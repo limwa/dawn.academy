@@ -8,6 +8,7 @@ import { Rows } from './Availability.js';
 import { PollCode } from './PollCode.js';
 import { PollInputProblem } from './PollInput.js';
 import { Results } from './Results.js';
+import { SlotRule, SlotRuleInput } from './SlotRules.js';
 
 /** A poll input broke the rules in `PollInput`. The server checks them again, whatever the browser did. */
 export class InvalidPollInput extends Schema.TaggedError<InvalidPollInput>()(
@@ -41,10 +42,18 @@ export class InvalidTimeZone extends Schema.TaggedError<InvalidTimeZone>()(
  * The payload only bounds the raw sizes. The rules themselves live in `validatePollInput`
  * and are enforced by the handler, so a refusal can name what is wrong.
  */
+/**
+ * Slot rules as the poll creator sends them, without the time they were added: the server stamps
+ * that. The payload only bounds the size; `validateSlotRules` holds the rules.
+ */
+const SlotRulesPayload = Schema.Array(SlotRuleInput).check(Schema.isMaxLength(100));
+
 const CreatePollPayload = Schema.Struct({
   allianceName: Schema.String.check(Schema.isMaxLength(1_000)),
   roster: Schema.String.check(Schema.isMaxLength(20_000)),
   pin: Schema.String.check(Schema.isMaxLength(100)),
+  /** Slot rules can be added at creation or later. Left out, there are none. */
+  slotRules: Schema.optional(SlotRulesPayload),
 });
 
 export const RosterEntry = Schema.Struct({
@@ -119,6 +128,8 @@ const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
     responseCount: Schema.Number,
     /** Whether the poll is closed to responses. */
     closed: Schema.Boolean,
+    /** The slot rules, for the input screen. The times they were added are not part of it. */
+    slotRules: Schema.Array(SlotRuleInput),
   }),
   error: PollNotFound,
 });
@@ -186,6 +197,13 @@ export const PlayerGroup = HttpApiGroup.make('player')
   .add(submitResponse)
   .middleware(PlayerGate);
 
+/**
+ * A slot rule as the poll creator reads it: with the time it was added, and how many players
+ * responded before that. Only a note is a warning, but the count is there for every rule.
+ */
+export const ManagedSlotRule = Schema.Struct({ rule: SlotRule, answeredBefore: Schema.Number });
+export type ManagedSlotRule = typeof ManagedSlotRule.Type;
+
 /** What the poll creator reads about the poll: the player's view plus the PIN. */
 const getManagedPoll = HttpApiEndpoint.get('getManagedPoll', '/polls/:code/manage', {
   params: Schema.Struct({ code: Schema.String }),
@@ -196,6 +214,7 @@ const getManagedPoll = HttpApiEndpoint.get('getManagedPoll', '/polls/:code/manag
     closed: Schema.Boolean,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    slotRules: Schema.Array(ManagedSlotRule),
   }),
   error: PollNotFound,
 });
@@ -207,6 +226,18 @@ const updateSettings = HttpApiEndpoint.put('updateSettings', '/polls/:code/manag
     pin: Schema.String.check(Schema.isMaxLength(100)),
   }),
   success: Schema.Struct({ allianceName: Schema.String, pin: Schema.String }),
+  error: [PollNotFound, InvalidPollInput],
+});
+
+/**
+ * Replaces the whole list of slot rules. A rule left as it was keeps the time it was added; a new
+ * or changed one gets the time of this request. The list is checked by `validateSlotRules`, and
+ * nothing changes when it is refused.
+ */
+const updateSlotRules = HttpApiEndpoint.put('updateSlotRules', '/polls/:code/manage/slot-rules', {
+  params: Schema.Struct({ code: Schema.String }),
+  payload: Schema.Struct({ slotRules: SlotRulesPayload }),
+  success: Schema.Struct({ slotRules: Schema.Array(ManagedSlotRule) }),
   error: [PollNotFound, InvalidPollInput],
 });
 
@@ -290,6 +321,7 @@ export const ManagementGroup = HttpApiGroup.make('management')
   .add(getManagedPoll)
   .add(updateSettings)
   .add(setClosed)
+  .add(updateSlotRules)
   .add(addName)
   .add(renameName)
   .add(removeName)

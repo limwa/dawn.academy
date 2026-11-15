@@ -1,0 +1,1 @@
+ALTER TABLE `poll` ADD `slot_rules` text DEFAULT '[]' NOT NULL;
