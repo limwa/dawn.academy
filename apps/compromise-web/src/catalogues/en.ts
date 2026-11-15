@@ -228,4 +228,30 @@ export const en: Messages = {
   slotDisabledLine: 'Your answer is kept, but it is not being considered right now.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
   noValidPair: 'Every slot is disabled, so no schedule can be selected.',
+
+  privacyLink: 'Privacy',
+  privacyHeading: 'Privacy',
+  privacyIntro: 'What compromise keeps, who can see it, and how to get it removed.',
+  privacyStoredHeading: 'What is stored',
+  privacyStored:
+    'The names the poll creator typed: the alliance name and the roster of player names. For each player who responds, their availability (the free times they entered) and their time zone. The poll also keeps its PIN, its slot rules, and when each response was first sent and last changed.',
+  privacySeenHeading: 'Who can see it',
+  privacySeenPlayers:
+    'Anyone who has the poll link and the PIN can see the roster names and who has responded. Names are not tied to a device, so they can also open and change any name’s response. While the poll is open they see no results. After it closes they see the results, with counts instead of names for who can come.',
+  privacySeenCreator:
+    'The poll creator, who holds the management link, can see every response with the times it was first sent and last changed, the PIN, and the results at any time.',
+  privacyDeletedHeading: 'When it is deleted',
+  privacyDeleted: (days) =>
+    `A poll and everything in it is deleted when the poll creator deletes it, and automatically after ${pluralize('en', days, { one: `${days} day`, other: `${days} days` })} with no activity. Activity is a response being sent or changed, or the management link being opened. Closing a poll does not shorten this.`,
+  privacyRemovalHeading: 'Getting something removed',
+  privacyRemovalCreator:
+    'Ask the poll creator. They can remove a name, which deletes that player’s response, or delete the whole poll.',
+  privacyRemovalWrite: 'Or write to',
+  privacyNoneHeading: 'What it does not do',
+  privacyNoTracking:
+    'There is no analytics and no tracking, and the app makes no requests to other sites.',
+  privacyAddresses:
+    'Visitor addresses are used only to limit how often one visitor can try PINs or create polls. They are never stored.',
+  privacyBrowser:
+    'Your browser stores only your language choice and the PIN of each poll you open.',
 };

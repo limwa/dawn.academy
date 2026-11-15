@@ -246,4 +246,30 @@ export const es: Messages = {
   slotDisabledLine: 'Tu respuesta se conserva, pero ahora mismo no se tiene en cuenta.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
   noValidPair: 'Todos los horarios están desactivados, así que no se puede elegir ninguno.',
+
+  privacyLink: 'Privacidad',
+  privacyHeading: 'Privacidad',
+  privacyIntro: 'Qué guarda compromise, quién puede verlo y cómo pedir que se elimine.',
+  privacyStoredHeading: 'Qué se guarda',
+  privacyStored:
+    'Los nombres que escribió quien creó la encuesta: el nombre de la alianza y la lista de jugadores. De cada jugador que responde, su disponibilidad (los tramos libres que introdujo) y su zona horaria. La encuesta también guarda su PIN, sus reglas de horarios y cuándo se envió por primera vez y se modificó por última vez cada respuesta.',
+  privacySeenHeading: 'Quién puede verlo',
+  privacySeenPlayers:
+    'Quien tenga el enlace de la encuesta y el PIN puede ver los nombres de la lista y quién ha respondido. Los nombres no están ligados a un dispositivo, así que también puede abrir y cambiar la respuesta de cualquier nombre. Mientras la encuesta está abierta no ve resultados. Cuando se cierra, ve los resultados, con recuentos en lugar de nombres para quién puede venir.',
+  privacySeenCreator:
+    'Quien creó la encuesta y guarda el enlace de gestión puede ver en cualquier momento cada respuesta con la hora de su primer envío y de su último cambio, el PIN y los resultados.',
+  privacyDeletedHeading: 'Cuándo se borra',
+  privacyDeleted: (days) =>
+    `Una encuesta y todo lo que contiene se borran cuando quien la creó la elimina, y automáticamente tras ${pluralize('es', days, { one: `${days} día`, many: `${days} días`, other: `${days} días` })} sin actividad. Actividad es que se envíe o cambie una respuesta, o que se abra el enlace de gestión. Cerrar la encuesta no acorta este plazo.`,
+  privacyRemovalHeading: 'Pedir que se elimine algo',
+  privacyRemovalCreator:
+    'Pídeselo a quien creó la encuesta. Puede quitar un nombre, lo que borra la respuesta de ese jugador, o eliminar la encuesta entera.',
+  privacyRemovalWrite: 'O escribe a',
+  privacyNoneHeading: 'Lo que no hace',
+  privacyNoTracking:
+    'No hay analítica ni seguimiento, y la aplicación no hace peticiones a otros sitios.',
+  privacyAddresses:
+    'Las direcciones de los visitantes solo sirven para limitar con qué frecuencia un visitante puede probar PIN o crear encuestas. Nunca se guardan.',
+  privacyBrowser:
+    'Tu navegador solo guarda el idioma que elegiste y el PIN de cada encuesta que abres.',
 };

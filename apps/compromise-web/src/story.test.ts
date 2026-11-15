@@ -451,6 +451,34 @@ describe('opening a poll link', () => {
   });
 });
 
+describe('the privacy page', () => {
+  test.each(['/privacy', '/privacy/'])(
+    '%s opens it, with no PIN and nothing asked of the server',
+    (path) => {
+      story(
+        update,
+        given(homeModel),
+        message(Message.ChangedUrl({ url: urlTo(path) })),
+        Command.expectNone(),
+        model((current) => {
+          expect(current.page).toMatchObject({ _tag: 'Privacy' });
+        }),
+      );
+    },
+  );
+
+  test('keeps the language the player chose', () => {
+    story(
+      update,
+      given({ ...homeModel, language: 'ar' }),
+      message(Message.ChangedUrl({ url: urlTo('/privacy') })),
+      model((current) => {
+        expect(current.language).toBe('ar');
+      }),
+    );
+  });
+});
+
 describe('results on the management page', () => {
   const open = () =>
     message(Message.ChangedUrl({ url: urlTo('/poll/abc234/manage', Option.some('key=s3cret')) }));

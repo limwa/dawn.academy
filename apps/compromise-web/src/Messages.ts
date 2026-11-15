@@ -211,4 +211,25 @@ export interface Messages {
   readonly slotDisabledLine: string;
   readonly huntNote: (hunt: string, note: string) => string;
   readonly noValidPair: string;
+
+  /** The privacy page, and the link to it that every screen shows. */
+  readonly privacyLink: string;
+  readonly privacyHeading: string;
+  readonly privacyIntro: string;
+  readonly privacyStoredHeading: string;
+  readonly privacyStored: string;
+  readonly privacySeenHeading: string;
+  readonly privacySeenPlayers: string;
+  readonly privacySeenCreator: string;
+  readonly privacyDeletedHeading: string;
+  /** `days` is how long a poll with no activity lasts before it deletes itself. */
+  readonly privacyDeleted: (days: number) => string;
+  readonly privacyRemovalHeading: string;
+  readonly privacyRemovalCreator: string;
+  /** Said just before the e-mail address, which has an element of its own. */
+  readonly privacyRemovalWrite: string;
+  readonly privacyNoneHeading: string;
+  readonly privacyNoTracking: string;
+  readonly privacyAddresses: string;
+  readonly privacyBrowser: string;
 }

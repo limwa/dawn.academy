@@ -249,4 +249,30 @@ export const fr: Messages = {
     "Votre réponse est conservée, mais elle n'est pas prise en compte pour le moment.",
   huntNote: (hunt, note) => `${hunt} : ${note}`,
   noValidPair: 'Tous les créneaux sont désactivés : aucun horaire ne peut être choisi.',
+
+  privacyLink: 'Confidentialité',
+  privacyHeading: 'Confidentialité',
+  privacyIntro: 'Ce que compromise conserve, qui peut le voir et comment le faire supprimer.',
+  privacyStoredHeading: 'Ce qui est conservé',
+  privacyStored:
+    'Les noms saisis par la personne qui a créé le sondage : le nom de l’alliance et la liste des joueurs. Pour chaque joueur qui répond, sa disponibilité (les plages libres qu’il a saisies) et son fuseau horaire. Le sondage conserve aussi son code PIN, ses règles de créneaux, ainsi que le moment du premier envoi et de la dernière modification de chaque réponse.',
+  privacySeenHeading: 'Qui peut le voir',
+  privacySeenPlayers:
+    'Toute personne qui a le lien du sondage et le code PIN voit les noms de la liste et qui a répondu. Les noms ne sont pas liés à un appareil : elle peut donc aussi ouvrir et modifier la réponse de n’importe quel nom. Tant que le sondage est ouvert, elle ne voit aucun résultat. Une fois clos, elle voit les résultats, avec des nombres au lieu de noms pour qui peut venir.',
+  privacySeenCreator:
+    'La personne qui a créé le sondage et détient le lien de gestion voit à tout moment chaque réponse avec ses dates de premier envoi et de dernière modification, le code PIN et les résultats.',
+  privacyDeletedHeading: 'Quand c’est supprimé',
+  privacyDeleted: (days) =>
+    `Un sondage et tout ce qu’il contient sont supprimés quand la personne qui l’a créé le supprime, et automatiquement après ${pluralize('fr', days, { one: `${days} jour`, many: `${days} jours`, other: `${days} jours` })} sans activité. Une activité est l’envoi ou la modification d’une réponse, ou l’ouverture du lien de gestion. Clore un sondage ne raccourcit pas ce délai.`,
+  privacyRemovalHeading: 'Faire supprimer quelque chose',
+  privacyRemovalCreator:
+    'Demandez à la personne qui a créé le sondage. Elle peut retirer un nom, ce qui supprime la réponse de ce joueur, ou supprimer tout le sondage.',
+  privacyRemovalWrite: 'Ou écrivez à',
+  privacyNoneHeading: 'Ce qu’il ne fait pas',
+  privacyNoTracking:
+    'Il n’y a ni analyse d’audience ni suivi, et l’application ne fait aucune requête vers d’autres sites.',
+  privacyAddresses:
+    'Les adresses des visiteurs servent uniquement à limiter la fréquence à laquelle un visiteur peut essayer des codes PIN ou créer des sondages. Elles ne sont jamais conservées.',
+  privacyBrowser:
+    'Votre navigateur ne conserve que votre choix de langue et le code PIN de chaque sondage que vous ouvrez.',
 };

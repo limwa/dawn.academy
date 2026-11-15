@@ -224,4 +224,30 @@ export const id: Messages = {
   slotDisabledLine: 'Jawabanmu disimpan, tetapi saat ini tidak dipertimbangkan.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
   noValidPair: 'Semua slot dinonaktifkan, jadi tidak ada jadwal yang bisa dipilih.',
+
+  privacyLink: 'Privasi',
+  privacyHeading: 'Privasi',
+  privacyIntro: 'Apa yang disimpan compromise, siapa yang bisa melihatnya, dan cara menghapusnya.',
+  privacyStoredHeading: 'Apa yang disimpan',
+  privacyStored:
+    'Nama yang diketik pembuat polling: nama aliansi dan daftar nama pemain. Untuk setiap pemain yang menjawab, ketersediaannya (waktu luang yang ia isi) dan zona waktunya. Polling juga menyimpan PIN-nya, aturan slotnya, serta kapan setiap jawaban pertama kali dikirim dan terakhir diubah.',
+  privacySeenHeading: 'Siapa yang bisa melihat',
+  privacySeenPlayers:
+    'Siapa pun yang punya tautan polling dan PIN dapat melihat nama-nama dalam daftar dan siapa yang sudah menjawab. Nama tidak terikat pada perangkat, jadi mereka juga dapat membuka dan mengubah jawaban nama mana pun. Selama polling terbuka, mereka tidak melihat hasil. Setelah ditutup, mereka melihat hasil, dengan jumlah, bukan nama, untuk siapa yang bisa datang.',
+  privacySeenCreator:
+    'Pembuat polling, yang memegang tautan pengelolaan, dapat melihat kapan saja setiap jawaban beserta waktu pertama dikirim dan terakhir diubah, PIN, dan hasilnya.',
+  privacyDeletedHeading: 'Kapan dihapus',
+  privacyDeleted: (days) =>
+    `Polling beserta seluruh isinya dihapus saat pembuat polling menghapusnya, dan otomatis setelah ${days} hari tanpa aktivitas. Aktivitas berarti jawaban dikirim atau diubah, atau tautan pengelolaan dibuka. Menutup polling tidak mempersingkat waktu ini.`,
+  privacyRemovalHeading: 'Meminta sesuatu dihapus',
+  privacyRemovalCreator:
+    'Minta kepada pembuat polling. Ia dapat menghapus sebuah nama, yang juga menghapus jawaban pemain itu, atau menghapus seluruh polling.',
+  privacyRemovalWrite: 'Atau tulis ke',
+  privacyNoneHeading: 'Yang tidak dilakukan',
+  privacyNoTracking:
+    'Tidak ada analitik dan tidak ada pelacakan, dan aplikasi tidak mengirim permintaan ke situs lain.',
+  privacyAddresses:
+    'Alamat pengunjung hanya dipakai untuk membatasi seberapa sering satu pengunjung dapat mencoba PIN atau membuat polling. Alamat itu tidak pernah disimpan.',
+  privacyBrowser:
+    'Browsermu hanya menyimpan pilihan bahasamu dan PIN setiap polling yang kamu buka.',
 };

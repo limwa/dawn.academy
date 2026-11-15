@@ -3,6 +3,7 @@ import { Route } from 'foldkit';
 
 export const AppRoute = Route.defineRouteUnion({
   Home: {},
+  Privacy: {},
   Poll: { code: Schema.String },
   Manage: { code: Schema.String, key: Schema.String },
   NotFound: { path: Schema.String },
@@ -17,6 +18,8 @@ export const pollRouter = pipe(
   Route.mapTo(AppRoute.Poll),
 );
 
+export const privacyRouter = pipe(Route.literal('privacy'), Route.mapTo(AppRoute.Privacy));
+
 export const manageRouter = pipe(
   Route.literal('poll'),
   Route.slash(Route.string('code')),
@@ -26,6 +29,6 @@ export const manageRouter = pipe(
 );
 
 export const urlToAppRoute = Route.parseUrlWithFallback(
-  Route.oneOf(manageRouter, pollRouter, homeRouter),
+  Route.oneOf(manageRouter, pollRouter, privacyRouter, homeRouter),
   AppRoute.NotFound,
 );

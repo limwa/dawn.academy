@@ -54,7 +54,15 @@ import { languageSwitcherView } from './LanguageSwitcher';
 import * as Manage from './Manage';
 import { ResultsState, resultsView } from './ManageResults';
 import { forgetPin, readPin, savePin } from './PinStore';
-import { AppRoute, homeRouter, manageRouter, pollRouter, urlToAppRoute } from './route';
+import { privacyView } from './Privacy';
+import {
+  AppRoute,
+  homeRouter,
+  manageRouter,
+  pollRouter,
+  privacyRouter,
+  urlToAppRoute,
+} from './route';
 import {
   buttonStyle,
   fieldStyle,
@@ -134,6 +142,8 @@ const Page = defineTaggedUnion({
     creation: Creation,
   },
   Poll: { code: Schema.String, lookup: Lookup },
+  /** The privacy page: the same for everyone, so it needs no PIN and asks the server nothing. */
+  Privacy: {},
   /** The management key travels with every management request, as the PIN does for players. */
   Manage: {
     code: Schema.String,
@@ -509,6 +519,7 @@ const pageForUrl = (
         ],
       };
     },
+    Privacy: () => ({ model: { language, origin, page: Page.Privacy() } }),
     NotFound: ({ path }) => ({ model: { language, origin, page: Page.NotFound({ path }) } }),
   });
 
@@ -523,6 +534,7 @@ const onHome = (model: Model, f: (home: Page & { _tag: 'Home' }) => Page): Model
   Page.match(model.page, {
     Home: (home) => modifyFields(model, { page: () => f(home) }),
     Poll: () => model,
+    Privacy: () => model,
     Manage: () => model,
     NotFound: () => model,
   });
@@ -550,6 +562,7 @@ const onResults = (model: Model, f: (results: ResultsState) => ResultsState): Mo
           }),
       }),
     Manage: (manage) => modifyFields(model, { page: () => modifyFields(manage, { results: f }) }),
+    Privacy: () => model,
     NotFound: () => model,
   });
 
@@ -585,6 +598,7 @@ const onFound = (model: Model, f: (found: Lookup & { _tag: 'Found' }) => Lookup)
               }),
           }),
       }),
+    Privacy: () => model,
     Manage: () => model,
     NotFound: () => model,
   });
@@ -597,6 +611,7 @@ const onLookup = (
   Page.match<Update.Return<Model, Message>>(model.page, {
     Home: () => ({ model }),
     Poll: ({ code, lookup }) => f(code, lookup),
+    Privacy: () => ({ model }),
     Manage: () => ({ model }),
     NotFound: () => ({ model }),
   });
@@ -606,6 +621,7 @@ const setLookup = (model: Model, lookup: Lookup): Model =>
     Home: () => model,
     Poll: (poll) =>
       modifyFields(model, { page: () => modifyFields(poll, { lookup: () => lookup }) }),
+    Privacy: () => model,
     Manage: () => model,
     NotFound: () => model,
   });
@@ -749,6 +765,7 @@ const withFound = (
         NoSuchPoll: () => ({ model }),
         Unavailable: () => ({ model }),
       }),
+    Privacy: () => ({ model }),
     Manage: () => ({ model }),
     NotFound: () => ({ model }),
   });
@@ -839,6 +856,7 @@ const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
           };
     },
     Poll: () => ({ model }),
+    Privacy: () => ({ model }),
     Manage: () => ({ model }),
     NotFound: () => ({ model }),
   });
@@ -1151,6 +1169,7 @@ export const update = (model: Model, message: Message) =>
             ],
           };
         },
+        Privacy: () => ({ model }),
         NotFound: () => ({ model }),
       }),
     SelectedLanguage: ({ language }) => ({
@@ -1757,6 +1776,7 @@ const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
           }),
         ],
       ),
+    Privacy: () => privacyView(t, h),
     NotFound: () =>
       h.main(
         [h.Class(mainStyle)],
@@ -1783,6 +1803,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           h,
         ),
         pageView(model, t, h),
+        h.footer(
+          [h.Class('mx-auto flex max-w-md justify-center px-6 pb-6 text-sm')],
+          [h.a([h.Href(privacyRouter.build()), h.Class(linkStyle)], [t.privacyLink])],
+        ),
       ],
     ),
   };

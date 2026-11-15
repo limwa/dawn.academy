@@ -215,4 +215,27 @@ export const zh: Messages = {
   slotDisabledLine: '你的回答已保留，但目前不会被考虑。',
   huntNote: (hunt, note) => `${hunt}：${note}`,
   noValidPair: '所有时段都已禁用，因此无法选出任何时间。',
+
+  privacyLink: '隐私',
+  privacyHeading: '隐私',
+  privacyIntro: 'compromise 保存什么、谁能看到，以及如何要求删除。',
+  privacyStoredHeading: '保存的内容',
+  privacyStored:
+    '创建投票的人输入的名字：联盟名称和玩家名单。对每位提交回复的玩家，保存其空闲时间（他们填写的时间段）和时区。投票还会保存它的 PIN 码、时段规则，以及每份回复首次提交和最近修改的时间。',
+  privacySeenHeading: '谁能看到',
+  privacySeenPlayers:
+    '任何拥有投票链接和 PIN 码的人都能看到名单中的名字以及谁已回复。名字不与设备绑定，所以他们也能打开并修改任何名字的回复。投票进行期间看不到结果；关闭后可以看到结果，其中“谁能来”只显示人数而不显示名字。',
+  privacySeenCreator:
+    '持有管理链接的投票创建者可以随时看到每份回复及其首次提交和最近修改的时间、PIN 码和结果。',
+  privacyDeletedHeading: '何时删除',
+  privacyDeleted: (days) =>
+    `投票及其中的一切会在创建者删除时被删除，并在连续 ${days} 天没有活动后自动删除。活动指有回复被提交或修改，或管理链接被打开。关闭投票不会缩短这个期限。`,
+  privacyRemovalHeading: '如何要求删除',
+  privacyRemovalCreator:
+    '请联系投票创建者。创建者可以移除一个名字（这会删除该玩家的回复），或删除整个投票。',
+  privacyRemovalWrite: '或发邮件至',
+  privacyNoneHeading: '不会做的事',
+  privacyNoTracking: '没有统计分析，也没有跟踪，应用不会向其他网站发出请求。',
+  privacyAddresses: '访问者的地址只用于限制同一访问者尝试 PIN 码或创建投票的频率，从不保存。',
+  privacyBrowser: '你的浏览器只保存你选择的语言，以及你打开过的每个投票的 PIN 码。',
 };
