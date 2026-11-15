@@ -8,7 +8,7 @@ import {
   matchStoredRules,
   MAX_SLOT_RULES,
   resolveSlotRules,
-  rulesForRow,
+  rulesForRows,
   slotInRange,
   stampRules,
   validateSlotRules,
@@ -243,6 +243,10 @@ describe('localMinutesOf', () => {
   });
 });
 
+/** The rules the hunts of one row meet, when it is the only row. */
+const rulesForRow = (row: Row, timeZone: string, date: Date, rules: ReadonlyArray<SlotRuleInput>) =>
+  rulesForRows([row], timeZone, date, rules)[0]!;
+
 describe('rulesForRow', () => {
   const winter = new Date('2026-01-15T00:00:00Z');
   const summer = new Date('2026-07-15T00:00:00Z');
@@ -352,5 +356,50 @@ describe('matchStoredRules', () => {
         disable('02:00', '03:00'),
       ]),
     ).toEqual([1, undefined, 0, undefined]);
+  });
+});
+
+describe('rulesForRows', () => {
+  const winter = new Date('2026-01-15T00:00:00Z');
+  const rows: ReadonlyArray<Row> = [
+    { from: '18:00', to: '20:30', level: 'always' },
+    { from: '20:30', to: '22:30', level: 'usually' },
+  ];
+
+  it('answers once per row, in order', () => {
+    expect(rulesForRows(rows, 'UTC', winter, [disable('18:00', '18:00')])).toEqual([
+      [{ _tag: 'Disabled', rule: 0 }],
+      [],
+    ]);
+  });
+
+  it('puts a hunt that runs from one row into the next with the row it starts in', () => {
+    // 20:10 to 20:40 fits in neither row alone, but the player counts for it (Usually, the weaker
+    // of the two): its start is in the first row.
+    expect(rulesForRows(rows, 'UTC', winter, [disable('20:10', '20:20')])).toEqual([
+      [{ _tag: 'Disabled', rule: 0 }],
+      [],
+    ]);
+  });
+
+  it('says nothing of a start that is in a row but that the player does not count for', () => {
+    // Rows 18:00 to 20:30 and 21:00 to 22:00 leave 20:30 to 21:00 uncovered, so a hunt starting
+    // 20:15 runs into the gap and does not count.
+    const gapped: ReadonlyArray<Row> = [
+      { from: '18:00', to: '20:30', level: 'always' },
+      { from: '21:00', to: '22:00', level: 'usually' },
+    ];
+    expect(rulesForRows(gapped, 'UTC', winter, [disable('20:10', '20:20')])).toEqual([[], []]);
+  });
+
+  it('reads a row that covers the whole day', () => {
+    const day: ReadonlyArray<Row> = [{ from: '00:00', to: '00:00', level: 'always' }];
+    expect(rulesForRows(day, 'UTC', winter, [disable('12:00', '12:00')])).toEqual([
+      [{ _tag: 'Disabled', rule: 0 }],
+    ]);
+  });
+
+  it('is empty for every row without rules', () => {
+    expect(rulesForRows(rows, 'UTC', winter, [])).toEqual([[], []]);
   });
 });

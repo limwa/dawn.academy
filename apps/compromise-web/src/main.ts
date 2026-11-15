@@ -21,7 +21,7 @@ import {
   updateRow,
 } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
-import { rulesForRow, SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
+import { rulesForRows, SlotRuleInput, type SlotRuling } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Array, Clock, Effect, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
@@ -1378,7 +1378,7 @@ const rowView = (
   row: Form['rows'][number],
   index: number,
   short: boolean,
-  slotRules: ReadonlyArray<SlotRuleInput>,
+  rulings: ReadonlyArray<SlotRuling>,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1429,7 +1429,7 @@ const rowView = (
       ),
       pastMidnight ? h.p([h.Class('text-sm')], [t.runsPastMidnight]) : h.empty,
       short ? h.p([h.Class('border-s-4 border-red-600 ps-2 text-sm')], [t.tooShort]) : h.empty,
-      ...Array.map(rulesForRow(row, form.timeZone, new Date(form.now), slotRules), (ruling) =>
+      ...Array.map(rulings, (ruling) =>
         h.keyed('p')(
           String(ruling.rule),
           [h.Role('note'), h.Class('border-s-4 border-amber-400 ps-2 text-sm')],
@@ -1563,6 +1563,8 @@ const respondingView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const short = tooShortRows(form.rows);
+  // Read once for the whole screen, not once per row on every keystroke.
+  const rulings = rulesForRows(form.rows, form.timeZone, new Date(form.now), slotRules);
   const submission = form.submission;
   return h.form(
     [h.OnSubmit(Message.SubmittedResponse()), h.Class('flex flex-col gap-4')],
@@ -1592,7 +1594,7 @@ const respondingView = (
         ? h.ul(
             [h.Class('flex flex-col gap-3')],
             Array.map(form.rows, (row, index) =>
-              rowView(form, row, index, short.includes(index), slotRules, t, h),
+              rowView(form, row, index, short.includes(index), rulings[index] ?? [], t, h),
             ),
           )
         : h.p([h.Class('text-sm')], [t.noRowsYet]),

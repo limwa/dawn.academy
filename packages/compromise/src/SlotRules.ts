@@ -1,7 +1,7 @@
 import * as Schema from 'effect/Schema';
 
 import type { Row } from './Availability.js';
-import { SLOT_MINUTES, SLOTS_PER_DAY } from './Availability.js';
+import { formatTime, parseTime, SLOT_MINUTES, SLOTS_PER_DAY } from './Availability.js';
 import { utcOffsetMinutes, utcSlotAvailability } from './TimeZone.js';
 
 /*
@@ -216,27 +216,52 @@ export const localMinutesOf = (slot: number, timeZone: string, date: Date): numb
   (((slot * SLOT_MINUTES + utcOffsetMinutes(timeZone, date)) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
   MINUTES_PER_DAY;
 
+/** How far past its end a row can still start a hunt: a hunt lasts 30 minutes, a start is a 5-minute mark. */
+const HUNT_OVERHANG_MINUTES = 25;
+
 /**
- * What the rules say about the hunts one row of free time brings: a hunt counts only when its
- * whole 30 minutes fit in the row. At most one entry for a disabling rule and one for each note,
- * in the order the rules were listed, however many hunts of the row they cover. Notes carry their
- * UTC time (a slot index), for the screen to show on the player's clock.
+ * The same row, extended so that its free time reaches the last hunt that can start inside it:
+ * the hunts that fit in the extended row are exactly those starting in the row.
  */
-export const rulesForRow = (
-  row: Row,
+const reachOf = (row: Row): Row => {
+  const length =
+    (((parseTime(row.to) - parseTime(row.from)) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
+      MINUTES_PER_DAY || MINUTES_PER_DAY;
+  // A row that reaches nearly all the day starts hunts all day: take the whole day.
+  return length + HUNT_OVERHANG_MINUTES >= MINUTES_PER_DAY
+    ? { ...row, to: row.from }
+    : { ...row, to: formatTime(parseTime(row.to) + HUNT_OVERHANG_MINUTES) };
+};
+
+/**
+ * What the rules say about the hunts each row of a player's free time brings, one list per row, in
+ * the order of `rows`. A hunt belongs to the row it starts in, and is counted only when the player
+ * counts for it: its whole 30 minutes lie in free time, which may run on into the next row. Each
+ * list has at most one entry for a disabling rule and one for each note, in the order the rules
+ * were listed, however many hunts of the row they cover. Notes carry their UTC time (a slot
+ * index), for the screen to show on the player's clock.
+ */
+export const rulesForRows = (
+  rows: ReadonlyArray<Row>,
   timeZone: string,
   date: Date,
   rules: ReadonlyArray<SlotRuleInput>,
-): ReadonlyArray<SlotRuling> => {
-  const hunts = utcSlotAvailability([row], timeZone, date);
+): ReadonlyArray<ReadonlyArray<SlotRuling>> => {
+  if (rules.length === 0) return rows.map(() => []);
   const resolved = resolveSlotRules(rules);
-  const found = new Map<number, SlotRuling>();
-  hunts.forEach((availability, slot) => {
-    const ruling = resolved[slot];
-    if (availability !== 'never' && ruling !== undefined) found.set(ruling.rule, ruling);
+  const counted = utcSlotAvailability(rows, timeZone, date);
+  return rows.map((row) => {
+    const starting = utcSlotAvailability([reachOf(row)], timeZone, date);
+    const found = new Map<number, SlotRuling>();
+    starting.forEach((availability, slot) => {
+      const ruling = resolved[slot];
+      if (availability !== 'never' && counted[slot] !== 'never' && ruling !== undefined) {
+        found.set(ruling.rule, ruling);
+      }
+    });
+    const ordered = [...found.values()].toSorted((x, y) => x.rule - y.rule);
+    // However many disabling rules the hunts meet, a row says only once that a slot is disabled.
+    const firstDisabled = ordered.find((ruling) => ruling._tag === 'Disabled');
+    return ordered.filter((ruling) => ruling._tag === 'Note' || ruling === firstDisabled);
   });
-  const ordered = [...found.values()].toSorted((a, b) => a.rule - b.rule);
-  // However many disabling rules the hunts meet, the row says only once that a slot is disabled.
-  const firstDisabled = ordered.find((ruling) => ruling._tag === 'Disabled');
-  return ordered.filter((ruling) => ruling._tag === 'Note' || ruling === firstDisabled);
 };

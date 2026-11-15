@@ -396,3 +396,29 @@ describe('slot rules under the rows', () => {
     );
   });
 });
+
+describe('slot rules under rows that meet', () => {
+  test('a hunt that runs from one row into the next shows its rule under the row it starts in', () => {
+    // In UTC, 20:10 to 20:40 fits in neither row alone, but the player counts for it, at Usually.
+    const form = formFromStored(
+      {
+        rows: [
+          { from: '18:00', to: '20:30', level: 'always' },
+          { from: '20:30', to: '22:30', level: 'usually' },
+        ],
+        timeZone: 'UTC',
+      },
+      'UTC',
+      NOW,
+    );
+    scene(
+      { update, view },
+      given(
+        pollModel({ _tag: 'Responding', entry: roster[0], form }, [
+          { _tag: 'Disable', from: 242, to: 244 },
+        ]),
+      ),
+      expect(text('Your answer is kept, but it is not being considered right now.')).toExist(),
+    );
+  });
+});
