@@ -78,10 +78,10 @@ const rangeLabel = (range: SlotRange, offset: number): string | undefined =>
 
 const playerName = <Message>(name: string, h: HtmlBuilder<Message>): Html => h.bdi([], [name]);
 
-const dot = <Message>(level: 'always' | 'usually', h: HtmlBuilder<Message>): Html =>
+const dot = <Message>(availability: 'always' | 'usually', h: HtmlBuilder<Message>): Html =>
   h.span([
     h.Class(
-      `inline-block size-3 rounded-full ${level === 'always' ? 'bg-green-600' : 'bg-amber-400'}`,
+      `inline-block size-3 rounded-full ${availability === 'always' ? 'bg-green-600' : 'bg-amber-400'}`,
     ),
     h.AriaHidden(true),
   ]);
@@ -264,14 +264,17 @@ const memberList = <Message>(
 ): Html =>
   h.ul(
     [h.Class('flex flex-wrap gap-2')],
-    Array.map(members, ({ name, level }) =>
+    Array.map(members, ({ name, availability }) =>
       h.keyed('li')(
         name,
         [h.Class('flex items-center gap-1 rounded-full border px-2 py-1 text-sm')],
         [
-          dot(level, h),
+          dot(availability, h),
           playerName(name, h),
-          h.span([h.Class('text-xs')], [level === 'always' ? t.levelAlways : t.levelUsually]),
+          h.span(
+            [h.Class('text-xs')],
+            [availability === 'always' ? t.availabilityAlways : t.availabilityUsually],
+          ),
         ],
       ),
     ),
@@ -332,7 +335,10 @@ const groupsView = <Message>(option: PairSummary, t: Messages, h: HtmlBuilder<Me
           h.div(
             [h.Class('flex flex-wrap gap-3 text-xs')],
             [
-              h.span([h.Class('flex items-center gap-1')], [dot('always', h), t.levelAlways]),
+              h.span(
+                [h.Class('flex items-center gap-1')],
+                [dot('always', h), t.availabilityAlways],
+              ),
               h.span(
                 [h.Class('flex items-center gap-1')],
                 [dot('usually', h), t.usuallyCountsHalf],

@@ -1182,7 +1182,7 @@ const openResponseView = (
                                 row.from,
                                 [],
                                 [
-                                  `${row.from} – ${row.to} · ${row.level === 'always' ? t.levelAlways : t.levelUsually}`,
+                                  `${row.from} – ${row.to} · ${row.availability === 'always' ? t.availabilityAlways : t.availabilityUsually}`,
                                 ],
                               ),
                             ),

@@ -65,8 +65,8 @@ const responding = (form = blankForm('Europe/Lisbon', NOW)): Model =>
 const seed = formFromStored(
   {
     rows: [
-      { from: '18:00', to: '20:30', level: 'always' },
-      { from: '20:30', to: '22:30', level: 'usually' },
+      { from: '18:00', to: '20:30', availability: 'always' },
+      { from: '20:30', to: '22:30', availability: 'usually' },
     ],
     timeZone: 'Europe/Lisbon',
   },
@@ -173,7 +173,7 @@ describe('the availability input', () => {
     );
   });
 
-  test('the level labels carry their meaning', () => {
+  test('the availability labels carry their meaning', () => {
     scene(
       { update, view },
       given(responding(seed)),
@@ -200,7 +200,7 @@ describe('the availability input', () => {
       given(
         responding({
           ...blankForm('Europe/Lisbon', NOW),
-          rows: [{ from: '10:00', to: '10:20', level: 'always' }],
+          rows: [{ from: '10:00', to: '10:20', availability: 'always' }],
         }),
       ),
       expect(text('Too short to fit a 30-minute hunt.')).toExist(),
@@ -221,7 +221,7 @@ describe('the availability input', () => {
     const rows = Array.from({ length: 24 }, (_, i) => ({
       from: `${String(i).padStart(2, '0')}:00`,
       to: `${String(i).padStart(2, '0')}:30`,
-      level: 'always' as const,
+      availability: 'always' as const,
     }));
     scene(
       { update, view },
@@ -429,8 +429,8 @@ describe('slot rules under rows that meet', () => {
     const form = formFromStored(
       {
         rows: [
-          { from: '18:00', to: '20:30', level: 'always' },
-          { from: '20:30', to: '22:30', level: 'usually' },
+          { from: '18:00', to: '20:30', availability: 'always' },
+          { from: '20:30', to: '22:30', availability: 'usually' },
         ],
         timeZone: 'UTC',
       },

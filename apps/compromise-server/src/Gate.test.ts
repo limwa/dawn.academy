@@ -326,7 +326,10 @@ describe('results through the management gate', () => {
       'PUT',
       `/api/polls/${code}/responses/${id}`,
       { [pinHeader]: '1234' },
-      JSON.stringify({ rows: [{ from: '18:00', to: '20:00', level: 'always' }], timeZone: 'UTC' }),
+      JSON.stringify({
+        rows: [{ from: '18:00', to: '20:00', availability: 'always' }],
+        timeZone: 'UTC',
+      }),
     );
 
   test('says there is no result yet while nobody has responded, and lists the roster', async () => {
@@ -413,7 +416,7 @@ describe('reading a poll through the gate', () => {
 
 describe('responding through the gate', () => {
   const body = JSON.stringify({
-    rows: [{ from: '18:00', to: '20:00', level: 'always' }],
+    rows: [{ from: '18:00', to: '20:00', availability: 'always' }],
     timeZone: 'UTC',
   });
 

@@ -72,12 +72,12 @@ export interface Messages {
   readonly noRowsYet: string;
   readonly rowFrom: (position: number) => string;
   readonly rowTo: (position: number) => string;
-  readonly rowLevel: (position: number) => string;
+  readonly rowAvailability: (position: number) => string;
   readonly removeRow: (position: number) => string;
-  readonly levelAlways: string;
-  readonly levelAlwaysMeaning: string;
-  readonly levelUsually: string;
-  readonly levelUsuallyMeaning: string;
+  readonly availabilityAlways: string;
+  readonly availabilityAlwaysMeaning: string;
+  readonly availabilityUsually: string;
+  readonly availabilityUsuallyMeaning: string;
   readonly tooShort: string;
   readonly runsPastMidnight: string;
   readonly addRow: string;

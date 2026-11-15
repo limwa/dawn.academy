@@ -136,7 +136,7 @@ describe('creating a poll', () => {
   });
 });
 
-const evening = [{ from: '18:00', to: '20:30', level: 'always' }] as const;
+const evening = [{ from: '18:00', to: '20:30', availability: 'always' }] as const;
 
 /** A poll with two names, ready for responses. */
 const withPoll = async (store: PollStore) =>
@@ -176,8 +176,8 @@ describe('responding', () => {
     const { created, store } = makeStore();
     const code = await withPoll(store);
     const rows = [
-      { from: '18:00', to: '20:00', level: 'always' },
-      { from: '19:00', to: '21:00', level: 'usually' },
+      { from: '18:00', to: '20:00', availability: 'always' },
+      { from: '19:00', to: '21:00', availability: 'usually' },
     ] as const;
     await run(store, (client) =>
       client.player.submitResponse({
@@ -230,7 +230,7 @@ describe('responding', () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({
       from: `${String(i % 24).padStart(2, '0')}:00`,
       to: `${String(i % 24).padStart(2, '0')}:05`,
-      level: 'always' as const,
+      availability: 'always' as const,
     }));
     await expect(
       run(store, (client) =>
@@ -247,11 +247,11 @@ describe('responding', () => {
     const code = await withPoll(store);
     // A whole day of Always, cut into pieces by 23 short stretches of Usually: 47 rows.
     const rows = [
-      { from: '00:00', to: '00:00', level: 'always' as const },
+      { from: '00:00', to: '00:00', availability: 'always' as const },
       ...Array.from({ length: 23 }, (_, i) => ({
         from: `${String(i).padStart(2, '0')}:10`,
         to: `${String(i).padStart(2, '0')}:20`,
-        level: 'usually' as const,
+        availability: 'usually' as const,
       })),
     ];
     expect(normalise(rows).length).toBeGreaterThan(24);
@@ -528,8 +528,8 @@ describe('maintaining the roster', () => {
 
 describe('reading and deleting a single response', () => {
   const stored = [
-    { from: '18:00', to: '20:30', level: 'always' },
-    { from: '21:00', to: '22:00', level: 'usually' },
+    { from: '18:00', to: '20:30', availability: 'always' },
+    { from: '21:00', to: '22:00', availability: 'usually' },
   ] as const;
 
   test('returns the rows, the time zone and both times; a player never gets the times', async () => {

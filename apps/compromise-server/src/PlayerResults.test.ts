@@ -13,8 +13,8 @@ afterEach(async () => {
   await Promise.all(disposers.splice(0).map((dispose) => dispose()));
 });
 
-const rows = (from: string, to: string, level: 'always' | 'usually' = 'always') => ({
-  rows: [{ from, to, level }],
+const rows = (from: string, to: string, availability: 'always' | 'usually' = 'always') => ({
+  rows: [{ from, to, availability }],
   timeZone: 'UTC',
 });
 
@@ -253,16 +253,16 @@ describe('the contract', () => {
     const names = successNames('management', 'getResults');
     expect(names).toContain('groups');
     expect(names).toContain('name');
-    expect(names).toContain('level');
+    expect(names).toContain('availability');
   });
 
   test('what players are sent can hold no group of names, only counts', () => {
     const names = successNames('player', 'getPlayerResults');
     expect(names).toBeDefined();
     expect(names).not.toContain('groups');
-    // A named member of a group has a `name` and a `level`.
+    // A named member of a group has a `name` and an `availability`.
     expect(names).not.toContain('name');
-    expect(names).not.toContain('level');
+    expect(names).not.toContain('availability');
     expect(names).toContain('counts');
   });
 });

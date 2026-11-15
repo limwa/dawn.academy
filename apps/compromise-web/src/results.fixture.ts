@@ -21,10 +21,10 @@ const option = (overrides: Partial<PairView> = {}): PairView => ({
   notes: { bt1: null, bt2: null },
   groups: {
     bt1Only: [
-      { name: 'Ana', level: 'always' },
-      { name: 'Ben', level: 'usually' },
+      { name: 'Ana', availability: 'always' },
+      { name: 'Ben', availability: 'usually' },
     ],
-    bt2Only: [{ name: 'Cy', level: 'always' }],
+    bt2Only: [{ name: 'Cy', availability: 'always' }],
     flexible: [],
     neither: ['Dee'],
   },

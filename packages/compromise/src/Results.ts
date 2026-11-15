@@ -1,6 +1,6 @@
 import * as Schema from 'effect/Schema';
 
-import { Level, type Row } from './Availability.js';
+import { RowAvailability, type Row } from './Availability.js';
 import {
   alternatives,
   describePair,
@@ -32,8 +32,8 @@ import { nextClockChange, utcSlotAvailability } from './TimeZone.js';
 export const SlotRange = Schema.Struct({ from: Schema.Number, to: Schema.Number });
 export type SlotRange = typeof SlotRange.Type;
 
-/** A player counted at a hunt, with the level they count at there. */
-export const GroupMember = Schema.Struct({ name: Schema.String, level: Level });
+/** A player counted at a hunt, with the availability they count at there. */
+export const GroupMember = Schema.Struct({ name: Schema.String, availability: RowAvailability });
 export type GroupMember = typeof GroupMember.Type;
 
 /** A slot note on a selected schedule: on some days the hunt starts earlier or later, at `time` (a UTC slot index). */
@@ -84,7 +84,7 @@ export const PairView = Schema.Struct({
     bt1Only: Schema.Array(GroupMember),
     bt2Only: Schema.Array(GroupMember),
     flexible: Schema.Array(GroupMember),
-    /** Never at both: only the name, as there is no level to show. */
+    /** Never at both: only the name, as there is no availability to show. */
     neither: Schema.Array(Schema.String),
   }),
 });
@@ -200,7 +200,7 @@ const viewOf = (
 ): PairView => {
   const nameOf = (id: string): string => names.get(id) ?? id;
   const named = (members: ReadonlyArray<Member>): ReadonlyArray<GroupMember> =>
-    members.map(({ id, level }) => ({ name: nameOf(id), level }));
+    members.map(({ id, availability }) => ({ name: nameOf(id), availability }));
   const groups = describePair(responders, pair.bt1, pair.bt2);
   return {
     bt1: pair.bt1,

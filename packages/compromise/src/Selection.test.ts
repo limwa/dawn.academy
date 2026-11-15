@@ -18,10 +18,11 @@ const slot = (time: Time): number => parseTime(time) / 5;
 
 const noneDisabled: ReadonlySet<number> = new Set();
 
-/** A responder with the given levels at the given UTC start times and Never elsewhere. */
-const responder = (id: string, levels: Partial<Record<Time, Availability>>): Responder => {
+/** A responder with the given availabilities at the given UTC start times and Never elsewhere. */
+const responder = (id: string, availabilities: Partial<Record<Time, Availability>>): Responder => {
   const slots: Availability[] = Array.from({ length: SLOTS_PER_DAY }, () => 'never');
-  for (const [time, level] of Object.entries(levels)) slots[slot(time as Time)] = level!;
+  for (const [time, availability] of Object.entries(availabilities))
+    slots[slot(time as Time)] = availability!;
   return { id, slots };
 };
 
@@ -137,9 +138,9 @@ describe('describePair', () => {
       bt1,
       bt2,
     );
-    expect(groups.bt1Only).toEqual([{ id: 'first', level: 'always' }]);
-    expect(groups.bt2Only).toEqual([{ id: 'second', level: 'usually' }]);
-    expect(groups.flexible).toEqual([{ id: 'both', level: 'usually' }]);
+    expect(groups.bt1Only).toEqual([{ id: 'first', availability: 'always' }]);
+    expect(groups.bt2Only).toEqual([{ id: 'second', availability: 'usually' }]);
+    expect(groups.flexible).toEqual([{ id: 'both', availability: 'usually' }]);
     expect(groups.neither).toEqual(['neither']);
   });
 
@@ -152,8 +153,8 @@ describe('describePair', () => {
       bt1,
       bt2,
     );
-    expect(groups.bt1Only).toEqual([{ id: 'early', level: 'always' }]);
-    expect(groups.bt2Only).toEqual([{ id: 'late', level: 'always' }]);
+    expect(groups.bt1Only).toEqual([{ id: 'early', availability: 'always' }]);
+    expect(groups.bt2Only).toEqual([{ id: 'late', availability: 'always' }]);
     expect(groups.flexible).toEqual([]);
   });
 
@@ -163,7 +164,7 @@ describe('describePair', () => {
       bt1,
       bt2,
     );
-    expect(groups.flexible).toEqual([{ id: 'x', level: 'always' }]);
+    expect(groups.flexible).toEqual([{ id: 'x', availability: 'always' }]);
   });
 
   it('keeps the order of the responders within each group', () => {
@@ -371,10 +372,10 @@ describe('select', () => {
       seed = (seed * 1664525 + 1013904223) % 2 ** 32;
       return seed / 2 ** 32;
     };
-    const levels: Availability[] = ['never', 'usually', 'always'];
+    const availabilities: Availability[] = ['never', 'usually', 'always'];
     const players: Responder[] = Array.from({ length: 100 }, (_, n) => ({
       id: `p${n}`,
-      slots: Array.from({ length: SLOTS_PER_DAY }, () => levels[Math.floor(random() * 3)]!),
+      slots: Array.from({ length: SLOTS_PER_DAY }, () => availabilities[Math.floor(random() * 3)]!),
     }));
     const start = performance.now();
     const result = select(players, noneDisabled)!;

@@ -19,15 +19,15 @@ export type Availability = 'always' | 'usually' | 'never';
 export const Time = Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5][05]$/));
 export type Time = typeof Time.Type;
 
-/** The level of a stretch of free time a player enters. */
-export const Level = Schema.Literals(['always', 'usually']);
-export type Level = typeof Level.Type;
+/** The availability of a stretch of free time a player enters. */
+export const RowAvailability = Schema.Literals(['always', 'usually']);
+export type RowAvailability = typeof RowAvailability.Type;
 
 /**
  * A stretch of free time, as entered, on the player's local clock. A `to` at
  * or before `from` runs past midnight.
  */
-export const Row = Schema.Struct({ from: Time, to: Time, level: Level });
+export const Row = Schema.Struct({ from: Time, to: Time, availability: RowAvailability });
 export type Row = typeof Row.Type;
 
 /** A response's rows, at most {@link MAX_ROWS}. Overlap is allowed: see {@link normalise}. */
@@ -45,7 +45,7 @@ export const parseTime = (time: Time): number => {
 const cellOf = (time: Time): number => parseTime(time) / SLOT_MINUTES;
 
 const rank = { never: 0, usually: 1, always: 2 } as const;
-const levels = ['never', 'usually', 'always'] as const;
+const availabilities = ['never', 'usually', 'always'] as const;
 
 const cellsOf = (rows: ReadonlyArray<Row>): Uint8Array => {
   const cells = new Uint8Array(SLOTS_PER_DAY);
@@ -53,7 +53,7 @@ const cellsOf = (rows: ReadonlyArray<Row>): Uint8Array => {
     const start = cellOf(row.from);
     const length = mod(cellOf(row.to) - start, SLOTS_PER_DAY) || SLOTS_PER_DAY;
     for (let k = 0; k < length; k++) {
-      cells[(start + k) % SLOTS_PER_DAY] = rank[row.level];
+      cells[(start + k) % SLOTS_PER_DAY] = rank[row.availability];
     }
   }
   return cells;
@@ -65,12 +65,12 @@ const cellsOf = (rows: ReadonlyArray<Row>): Uint8Array => {
  * midnight.
  */
 export const cellAvailability = (rows: ReadonlyArray<Row>): ReadonlyArray<Availability> =>
-  Array.from(cellsOf(rows), (cell) => levels[cell]!);
+  Array.from(cellsOf(rows), (cell) => availabilities[cell]!);
 
 /**
  * The availability of each of the 288 windows of the player's local day. Index
  * `i` is the window starting at `i * 5` minutes past local midnight. The
- * weakest level across the window's 30 minutes wins.
+ * weakest availability across the window's 30 minutes wins.
  */
 export const slotAvailability = (rows: ReadonlyArray<Row>): ReadonlyArray<Availability> => {
   const cells = cellsOf(rows);
@@ -79,7 +79,7 @@ export const slotAvailability = (rows: ReadonlyArray<Row>): ReadonlyArray<Availa
     for (let k = 0; k < WINDOW_CELLS; k++) {
       weakest = Math.min(weakest, cells[(i + k) % SLOTS_PER_DAY]!);
     }
-    return levels[weakest]!;
+    return availabilities[weakest]!;
   });
 };
 
@@ -124,7 +124,7 @@ const circularRuns = (values: ArrayLike<number>): ReadonlyArray<Run> => {
 
 /**
  * Rows that never overlap: later rows replace what they cover, adjacent or
- * overlapping stretches at the same level merge, and the result is sorted by
+ * overlapping stretches at the same availability merge, and the result is sorted by
  * From. A stretch that runs past midnight stays one row. A whole day is
  * written as `00:00` to `00:00`.
  */
@@ -132,7 +132,7 @@ export const normalise = (rows: ReadonlyArray<Row>): ReadonlyArray<Row> =>
   circularRuns(cellsOf(rows)).map(({ start, length, value }) => ({
     from: formatTime(start * SLOT_MINUTES),
     to: formatTime((start + length) * SLOT_MINUTES),
-    level: levels[value] as Level,
+    availability: availabilities[value] as RowAvailability,
   }));
 
 /** Adds a stretch of free time, replacing whatever it covers. */
@@ -161,7 +161,7 @@ export const removeRow = (rows: ReadonlyArray<Row>, index: number): ReadonlyArra
 /**
  * Positions in `normalise(rows)` of the rows too short to fit a 30-minute
  * hunt. A row is too short when the free time it belongs to, counting
- * neighbouring rows at any level, is under 30 minutes, so it yields no window.
+ * neighbouring rows at any availability, is under 30 minutes, so it yields no window.
  */
 export const tooShortRows = (rows: ReadonlyArray<Row>): ReadonlyArray<number> => {
   const current = normalise(rows);
@@ -173,15 +173,15 @@ export const tooShortRows = (rows: ReadonlyArray<Row>): ReadonlyArray<number> =>
   );
 };
 
-/** A run of consecutive window start times at one level, both ends included. */
+/** A run of consecutive window start times at one availability, both ends included. */
 export interface StartRun {
   readonly from: Time;
   readonly to: Time;
-  readonly level: Level;
+  readonly availability: RowAvailability;
 }
 
 /**
- * What a player counts for, as runs of window start times by level, sorted by
+ * What a player counts for, as runs of window start times by availability, sorted by
  * start. A run may wrap past midnight. Empty when the player counts as never
  * all day.
  */
@@ -190,7 +190,7 @@ export const describeCoverage = (rows: ReadonlyArray<Row>): ReadonlyArray<StartR
     ({ start, length, value }) => ({
       from: formatTime(start * SLOT_MINUTES),
       to: formatTime((start + length - 1) * SLOT_MINUTES),
-      level: levels[value] as Level,
+      availability: availabilities[value] as RowAvailability,
     }),
   );
 
@@ -203,7 +203,7 @@ export const suggestRow = (rows: ReadonlyArray<Row>): Row | null => {
   const length = (2 * 60) / SLOT_MINUTES;
   const start = (18 * 60) / SLOT_MINUTES;
   if (cells[start] === 0 && cells[start + length - 1] === 0) {
-    return { from: '18:00', to: '20:00', level: 'always' };
+    return { from: '18:00', to: '20:00', availability: 'always' };
   }
   const gaps = circularRuns(cells.map((cell) => (cell === 0 ? 1 : 0)));
   const largest = gaps.reduce<Run | undefined>(
@@ -216,6 +216,6 @@ export const suggestRow = (rows: ReadonlyArray<Row>): Row | null => {
   return {
     from: formatTime(from * SLOT_MINUTES),
     to: formatTime((from + fitting) * SLOT_MINUTES),
-    level: 'always',
+    availability: 'always',
   };
 };

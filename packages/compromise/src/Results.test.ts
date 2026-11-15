@@ -24,9 +24,9 @@ const freeResponse = (
   name: string,
   from: Time,
   to: Time,
-  level: 'always' | 'usually' = 'always',
+  availability: 'always' | 'usually' = 'always',
   timeZone = 'UTC',
-) => ({ entryId: `id-${name}`, rows: [{ from, to, level }], timeZone });
+) => ({ entryId: `id-${name}`, rows: [{ from, to, availability }], timeZone });
 
 const input = (
   names: ReadonlyArray<string>,
@@ -81,10 +81,10 @@ describe('computeResults', () => {
     expect(best.always).toBe(2);
     expect(best.belowBest).toBe(0);
     expect(best.groups.bt1Only).toEqual([
-      { name: 'Ana', level: 'always' },
-      { name: 'Ben', level: 'usually' },
+      { name: 'Ana', availability: 'always' },
+      { name: 'Ben', availability: 'usually' },
     ]);
-    expect(best.groups.bt2Only).toEqual([{ name: 'Cy', level: 'always' }]);
+    expect(best.groups.bt2Only).toEqual([{ name: 'Cy', availability: 'always' }]);
     expect(best.groups.flexible).toEqual([]);
     expect(best.groups.neither).toEqual([]);
     expect(best.counts).toEqual({ bt1Only: 2, bt2Only: 1, flexible: 0, neither: 0 });
@@ -122,7 +122,7 @@ describe('computeResults', () => {
     expect(best.ties.bt2.to).toBe(slot('21:30'));
   });
 
-  it('never exposes anything but names, levels and counts', () => {
+  it('never exposes anything but names, availabilities and counts', () => {
     const text = JSON.stringify(computeResults(three));
     expect(text).not.toContain('id-Ana');
   });

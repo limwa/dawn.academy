@@ -81,7 +81,7 @@ const setup = async () => {
       'PUT',
       `/api/polls/${code}/responses/id-0`,
       { [pinHeader]: pin },
-      { rows: [{ from: '18:00', to: '20:00', level: 'always' }], timeZone: 'UTC' },
+      { rows: [{ from: '18:00', to: '20:00', availability: 'always' }], timeZone: 'UTC' },
     );
   return {
     ...memory,

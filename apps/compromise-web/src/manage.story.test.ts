@@ -293,7 +293,7 @@ describe('roster', () => {
 
 describe('reading a response', () => {
   const response = {
-    rows: [{ from: '18:00', to: '20:00', level: 'always' as const }],
+    rows: [{ from: '18:00', to: '20:00', availability: 'always' as const }],
     timeZone: 'Europe/Lisbon',
     firstSubmittedAt: Date.UTC(2026, 10, 15, 4, 38),
     lastChangedAt: Date.UTC(2026, 10, 16, 9, 5),

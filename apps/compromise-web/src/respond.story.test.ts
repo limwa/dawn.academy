@@ -57,7 +57,7 @@ const formOf = (current: Model) => {
   return step.form;
 };
 
-const evening = [{ from: '18:00', to: '20:30', level: 'always' }] as const;
+const evening = [{ from: '18:00', to: '20:30', availability: 'always' }] as const;
 
 describe('picking a name', () => {
   test('a name without a response opens an empty form in the device zone, asking the server nothing', () => {
@@ -204,7 +204,9 @@ describe('the rows', () => {
       message(Message.ClickedAddRow()),
       Command.expectNone(),
       model((current) =>
-        expect(formOf(current).rows).toEqual([{ from: '18:00', to: '20:00', level: 'always' }]),
+        expect(formOf(current).rows).toEqual([
+          { from: '18:00', to: '20:00', availability: 'always' },
+        ]),
       ),
     );
   });
@@ -216,7 +218,9 @@ describe('the rows', () => {
       message(Message.ClickedAddRow()),
       message(Message.ChangedRowTo({ index: 0, value: '02:00' })),
       model((current) =>
-        expect(formOf(current).rows).toEqual([{ from: '18:00', to: '02:00', level: 'always' }]),
+        expect(formOf(current).rows).toEqual([
+          { from: '18:00', to: '02:00', availability: 'always' },
+        ]),
       ),
     );
   });
@@ -241,7 +245,7 @@ describe('the rows', () => {
     );
   });
 
-  test('a row can change level and be removed', () => {
+  test('a row can change availability and be removed', () => {
     story(
       update,
       given(
@@ -249,8 +253,8 @@ describe('the rows', () => {
           formFromStored({ rows: evening, timeZone: 'Europe/Lisbon' }, 'Europe/Lisbon', NOW),
         ),
       ),
-      message(Message.ChangedRowLevel({ index: 0, level: 'usually' })),
-      model((current) => expect(formOf(current).rows[0]?.level).toBe('usually')),
+      message(Message.ChangedRowAvailability({ index: 0, availability: 'usually' })),
+      model((current) => expect(formOf(current).rows[0]?.availability).toBe('usually')),
       message(Message.ClickedRemoveRow({ index: 0 })),
       model((current) => expect(formOf(current).rows).toEqual([])),
     );
@@ -260,7 +264,7 @@ describe('the rows', () => {
     const rows = Array.from({ length: 24 }, (_, i) => ({
       from: `${String(i).padStart(2, '0')}:00`,
       to: `${String(i).padStart(2, '0')}:30`,
-      level: 'always' as const,
+      availability: 'always' as const,
     }));
     story(
       update,
@@ -278,8 +282,8 @@ describe('the UTC toggle', () => {
     const form = formFromStored(
       {
         rows: [
-          { from: '01:00', to: '03:00', level: 'usually' },
-          { from: '18:00', to: '20:00', level: 'always' },
+          { from: '01:00', to: '03:00', availability: 'usually' },
+          { from: '18:00', to: '20:00', availability: 'always' },
         ],
         timeZone: 'Europe/Lisbon',
       },
@@ -315,7 +319,11 @@ describe('the UTC toggle', () => {
       ),
       message(Message.ChangedRowTo({ index: 0, value: '21:00' })),
       model((current) =>
-        expect(formOf(current).rows[0]).toEqual({ from: '18:00', to: '22:00', level: 'always' }),
+        expect(formOf(current).rows[0]).toEqual({
+          from: '18:00',
+          to: '22:00',
+          availability: 'always',
+        }),
       ),
     );
   });

@@ -8,8 +8,8 @@ import {
 import {
   addRow,
   describeCoverage,
-  type Level,
-  Level as LevelSchema,
+  type RowAvailability,
+  RowAvailability as RowAvailabilitySchema,
   MAX_ROWS,
   removeRow,
   Rows,
@@ -215,7 +215,7 @@ export const Message = defineMessageUnion({
   ClickedAddRow: {},
   ChangedRowFrom: { index: Schema.Number, value: Schema.String },
   ChangedRowTo: { index: Schema.Number, value: Schema.String },
-  ChangedRowLevel: { index: Schema.Number, level: LevelSchema },
+  ChangedRowAvailability: { index: Schema.Number, availability: RowAvailabilitySchema },
   ClickedRemoveRow: { index: Schema.Number },
   ClickedToggleUtc: {},
   ChangedTimeZone: { value: Schema.String },
@@ -1025,8 +1025,10 @@ export const update = (model: Model, message: Message) =>
     }),
     ChangedRowFrom: ({ index, value }) => ({ model: editTime(model, index, value, 'from') }),
     ChangedRowTo: ({ index, value }) => ({ model: editTime(model, index, value, 'to') }),
-    ChangedRowLevel: ({ index, level }) => ({
-      model: editRow(model, index, (row) => modifyFields(row, { level: () => level })),
+    ChangedRowAvailability: ({ index, availability }) => ({
+      model: editRow(model, index, (row) =>
+        modifyFields(row, { availability: () => availability }),
+      ),
     }),
     ClickedRemoveRow: ({ index }) => ({
       model: onResponding(model, (form) => withRows(form, removeRow(form.rows, index))),
@@ -1426,8 +1428,8 @@ const pinPromptView = (
   );
 // RESPONDING
 
-const levelButton = (
-  level: Level,
+const availabilityButton = (
+  availability: RowAvailability,
   selected: boolean,
   index: number,
   t: Messages,
@@ -1438,15 +1440,18 @@ const levelButton = (
       h.Type('button'),
       h.AriaPressed(selected ? 'true' : 'false'),
       h.Class(
-        `flex flex-1 flex-col items-start p-2 ${selected ? 'border-2 border-black' : 'border'} ${level === 'always' ? 'bg-green-100' : 'bg-amber-100'}`,
+        `flex flex-1 flex-col items-start p-2 ${selected ? 'border-2 border-black' : 'border'} ${availability === 'always' ? 'bg-green-100' : 'bg-amber-100'}`,
       ),
-      h.OnClick(Message.ChangedRowLevel({ index, level })),
+      h.OnClick(Message.ChangedRowAvailability({ index, availability })),
     ],
     [
-      h.span([h.Class('font-semibold')], [level === 'always' ? t.levelAlways : t.levelUsually]),
+      h.span(
+        [h.Class('font-semibold')],
+        [availability === 'always' ? t.availabilityAlways : t.availabilityUsually],
+      ),
       h.span(
         [h.Class('text-sm')],
-        [level === 'always' ? t.levelAlwaysMeaning : t.levelUsuallyMeaning],
+        [availability === 'always' ? t.availabilityAlwaysMeaning : t.availabilityUsuallyMeaning],
       ),
     ],
   );
@@ -1504,10 +1509,10 @@ const rowView = (
         ],
       ),
       h.div(
-        [h.Role('group'), h.AriaLabel(t.rowLevel(position)), h.Class('flex gap-2')],
+        [h.Role('group'), h.AriaLabel(t.rowAvailability(position)), h.Class('flex gap-2')],
         [
-          levelButton('always', row.level === 'always', index, t, h),
-          levelButton('usually', row.level === 'usually', index, t, h),
+          availabilityButton('always', row.availability === 'always', index, t, h),
+          availabilityButton('usually', row.availability === 'usually', index, t, h),
         ],
       ),
       pastMidnight ? h.p([h.Class('text-sm')], [t.runsPastMidnight]) : h.empty,
@@ -1529,24 +1534,24 @@ const rowView = (
   );
 };
 
-const levelColour = {
+const availabilityColour = {
   always: 'bg-green-600',
   usually: 'bg-amber-400',
   never: 'bg-gray-200',
 } as const;
 
-/** The whole local day from midnight: one segment per stretch of windows at one level. */
+/** The whole local day from midnight: one segment per stretch of windows at one availability. */
 const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
   const slots = slotAvailability(form.rows);
   const segments = Array.reduce(
     slots,
-    [] as Array<{ start: number; length: number; level: (typeof slots)[number] }>,
-    (acc, level, start) => {
+    [] as Array<{ start: number; length: number; availability: (typeof slots)[number] }>,
+    (acc, availability, start) => {
       const last = acc[acc.length - 1];
-      if (last !== undefined && last.level === level) {
+      if (last !== undefined && last.availability === availability) {
         return [...acc.slice(0, -1), { ...last, length: last.length + 1 }];
       }
-      return [...acc, { start, length: 1, level }];
+      return [...acc, { start, length: 1, availability }];
     },
   );
   return h.div(
@@ -1559,9 +1564,9 @@ const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
           h.Class('grid h-4 overflow-hidden rounded'),
           h.Style({ gridTemplateColumns: 'repeat(288, minmax(0, 1fr))' }),
         ],
-        Array.map(segments, ({ start, length, level }) =>
+        Array.map(segments, ({ start, length, availability }) =>
           h.keyed('div')(String(start), [
-            h.Class(levelColour[level]),
+            h.Class(availabilityColour[availability]),
             h.Style({ gridColumn: `span ${length}` }),
           ]),
         ),
@@ -1592,7 +1597,7 @@ const countsFor = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
                 [h.Dir('ltr')],
                 [`${displayTime(form, run.from)} – ${displayTime(form, run.to)}`],
               ),
-              ` (${run.level === 'always' ? t.levelAlways : t.levelUsually})`,
+              ` (${run.availability === 'always' ? t.availabilityAlways : t.availabilityUsually})`,
             ]),
           ),
         ],

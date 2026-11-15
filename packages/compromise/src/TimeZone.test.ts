@@ -16,17 +16,20 @@ const SUMMER = new Date('2026-07-15T12:00:00Z');
 const hhmm = (i: number): string =>
   `${String(Math.floor((i * 5) / 60)).padStart(2, '0')}:${String((i * 5) % 60).padStart(2, '0')}`;
 
-/** The UTC start times of the slots at `level`, collapsed into `from-to` runs (both ends included). */
-const runs = (slots: ReadonlyArray<Availability>, level: Availability): ReadonlyArray<string> => {
+/** The UTC start times of the slots at `availability`, collapsed into `from-to` runs (both ends included). */
+const runs = (
+  slots: ReadonlyArray<Availability>,
+  availability: Availability,
+): ReadonlyArray<string> => {
   const out: string[] = [];
   let i = 0;
   while (i < slots.length) {
-    if (slots[i] !== level) {
+    if (slots[i] !== availability) {
       i++;
       continue;
     }
     let j = i;
-    while (j + 1 < slots.length && slots[j + 1] === level) j++;
+    while (j + 1 < slots.length && slots[j + 1] === availability) j++;
     out.push(i === j ? hhmm(i) : `${hhmm(i)}-${hhmm(j)}`);
     i = j + 1;
   }
@@ -34,7 +37,7 @@ const runs = (slots: ReadonlyArray<Availability>, level: Availability): Readonly
 };
 
 /** Free 18:00 to 20:30 local, Always: hunts may start 18:00 to 20:00 local. */
-const evening: ReadonlyArray<Row> = [{ from: '18:00', to: '20:30', level: 'always' }];
+const evening: ReadonlyArray<Row> = [{ from: '18:00', to: '20:30', availability: 'always' }];
 
 describe('utcSlotAvailability', () => {
   it('returns one availability for each of the 288 UTC slots', () => {
@@ -62,7 +65,7 @@ describe('utcSlotAvailability', () => {
     expect(runs(east, 'always')).toEqual(['05:00-07:00']);
     expect(runs(west, 'always')).toEqual(['04:00-06:00']);
 
-    const late: ReadonlyArray<Row> = [{ from: '22:00', to: '02:00', level: 'usually' }];
+    const late: ReadonlyArray<Row> = [{ from: '22:00', to: '02:00', availability: 'usually' }];
     // Honolulu 22:00 to 01:30 local starts are 08:00 to 11:30 UTC.
     expect(runs(utcSlotAvailability(late, 'Pacific/Honolulu', WINTER), 'usually')).toEqual([
       '08:00-11:30',
@@ -79,8 +82,8 @@ describe('utcSlotAvailability', () => {
 
   it('keeps Always and Usually apart', () => {
     const rows: ReadonlyArray<Row> = [
-      { from: '18:00', to: '19:00', level: 'always' },
-      { from: '19:00', to: '20:30', level: 'usually' },
+      { from: '18:00', to: '19:00', availability: 'always' },
+      { from: '19:00', to: '20:30', availability: 'usually' },
     ];
     const slots = utcSlotAvailability(rows, 'Asia/Tokyo', WINTER);
 
@@ -157,7 +160,7 @@ describe('utcSlotAvailability', () => {
 
   describe('on the day of a clock change', () => {
     // Free 01:00 to 04:00 local, Always, so hunts may start 01:00 to 03:30 local.
-    const night: ReadonlyArray<Row> = [{ from: '01:00', to: '04:00', level: 'always' }];
+    const night: ReadonlyArray<Row> = [{ from: '01:00', to: '04:00', availability: 'always' }];
 
     it('uses the old offset before the change and the new one after it, going forward', () => {
       // Lisbon, 2026-03-29: at 01:00 UTC clocks go from 01:00 to 02:00 (UTC+0 to UTC+1).
@@ -170,7 +173,7 @@ describe('utcSlotAvailability', () => {
 
     it('ignores the local times that are skipped when clocks go forward', () => {
       // Free only 01:00 to 02:00 local: that hour does not exist on 2026-03-29 in Lisbon.
-      const skipped: ReadonlyArray<Row> = [{ from: '00:00', to: '02:00', level: 'always' }];
+      const skipped: ReadonlyArray<Row> = [{ from: '00:00', to: '02:00', availability: 'always' }];
       const slots = utcSlotAvailability(skipped, 'Europe/Lisbon', new Date('2026-03-29T00:00:00Z'));
 
       // The slot at 00:30 UTC (00:30 to 01:00 local) is fully free; the slot at 00:35 UTC
@@ -180,7 +183,7 @@ describe('utcSlotAvailability', () => {
     });
 
     it('counts free time that runs across the skipped hour as continuous', () => {
-      const across: ReadonlyArray<Row> = [{ from: '00:30', to: '03:00', level: 'always' }];
+      const across: ReadonlyArray<Row> = [{ from: '00:30', to: '03:00', availability: 'always' }];
       const slots = utcSlotAvailability(across, 'Europe/Lisbon', new Date('2026-03-29T00:00:00Z'));
 
       // 00:30 local is 00:30 UTC; the last start whose 30 minutes fit before 03:00 local is
@@ -201,7 +204,7 @@ describe('utcSlotAvailability', () => {
 
     it('is Never for a slot spanning the change when one side is not free', () => {
       // Free 01:00 to 01:45 local only: the repeated hour begins inside it.
-      const early: ReadonlyArray<Row> = [{ from: '01:00', to: '01:45', level: 'always' }];
+      const early: ReadonlyArray<Row> = [{ from: '01:00', to: '01:45', availability: 'always' }];
       const slots = utcSlotAvailability(early, 'Europe/Lisbon', new Date('2026-10-25T00:00:00Z'));
 
       // 00:00 to 00:15 UTC (01:00 to 01:15 local) fits; 01:00 UTC (01:00 local) onwards fits
@@ -210,10 +213,10 @@ describe('utcSlotAvailability', () => {
       expect(runs(slots, 'always')).toEqual(['00:00-00:15', '01:00-01:15']);
     });
 
-    it('takes the weaker level across the change', () => {
+    it('takes the weaker availability across the change', () => {
       const mixed: ReadonlyArray<Row> = [
-        { from: '00:00', to: '03:00', level: 'always' },
-        { from: '03:00', to: '06:00', level: 'usually' },
+        { from: '00:00', to: '03:00', availability: 'always' },
+        { from: '03:00', to: '06:00', availability: 'usually' },
       ];
       // New York, 2026-03-08: at 07:00 UTC clocks go from 02:00 to 03:00 (UTC-5 to UTC-4).
       const slots = utcSlotAvailability(
@@ -355,7 +358,7 @@ describe('nextClockChange', () => {
     it('agrees with the slots: the day it reports is the day whose slots mix both offsets', () => {
       const change = nextZoneClockChange('Europe/Lisbon', new Date('2026-02-01T00:00:00Z'))!;
       const day = new Date(change.toISOString().slice(0, 10) + 'T00:00:00Z');
-      const evening2: ReadonlyArray<Row> = [{ from: '01:00', to: '04:00', level: 'always' }];
+      const evening2: ReadonlyArray<Row> = [{ from: '01:00', to: '04:00', availability: 'always' }];
 
       expect(utcSlotAvailability(evening2, 'Europe/Lisbon', day)).not.toEqual(
         utcSlotAvailability(evening2, 'Europe/Lisbon', new Date(day.getTime() - 86_400_000)),

@@ -253,7 +253,7 @@ describe('rulesForRow', () => {
   const row = (from: string, to: string): Row => ({
     from: from as Row['from'],
     to: to as Row['to'],
-    level: 'always',
+    availability: 'always',
   });
 
   it('finds nothing when no hunt of the row meets a rule', () => {
@@ -335,7 +335,7 @@ describe('rulesForRow', () => {
 
 describe('rulesForRow with two disabling rules', () => {
   it('still says only once that a slot is disabled', () => {
-    const row: Row = { from: '17:00', to: '21:00', level: 'always' };
+    const row: Row = { from: '17:00', to: '21:00', availability: 'always' };
     expect(
       rulesForRow(row, 'UTC', new Date('2026-01-15T00:00:00Z'), [
         disable('17:00', '17:30'),
@@ -362,8 +362,8 @@ describe('matchStoredRules', () => {
 describe('rulesForRows', () => {
   const winter = new Date('2026-01-15T00:00:00Z');
   const rows: ReadonlyArray<Row> = [
-    { from: '18:00', to: '20:30', level: 'always' },
-    { from: '20:30', to: '22:30', level: 'usually' },
+    { from: '18:00', to: '20:30', availability: 'always' },
+    { from: '20:30', to: '22:30', availability: 'usually' },
   ];
 
   it('answers once per row, in order', () => {
@@ -386,14 +386,14 @@ describe('rulesForRows', () => {
     // Rows 18:00 to 20:30 and 21:00 to 22:00 leave 20:30 to 21:00 uncovered, so a hunt starting
     // 20:15 runs into the gap and does not count.
     const gapped: ReadonlyArray<Row> = [
-      { from: '18:00', to: '20:30', level: 'always' },
-      { from: '21:00', to: '22:00', level: 'usually' },
+      { from: '18:00', to: '20:30', availability: 'always' },
+      { from: '21:00', to: '22:00', availability: 'usually' },
     ];
     expect(rulesForRows(gapped, 'UTC', winter, [disable('20:10', '20:20')])).toEqual([[], []]);
   });
 
   it('reads a row that covers the whole day', () => {
-    const day: ReadonlyArray<Row> = [{ from: '00:00', to: '00:00', level: 'always' }];
+    const day: ReadonlyArray<Row> = [{ from: '00:00', to: '00:00', availability: 'always' }];
     expect(rulesForRows(day, 'UTC', winter, [disable('12:00', '12:00')])).toEqual([
       [{ _tag: 'Disabled', rule: 0 }],
     ]);

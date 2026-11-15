@@ -31,8 +31,8 @@ const origin = 'https://compromise.dawn.academy';
 
 const response = {
   rows: [
-    { from: '18:00', to: '20:30', level: 'always' as const },
-    { from: '21:00', to: '22:00', level: 'usually' as const },
+    { from: '18:00', to: '20:30', availability: 'always' as const },
+    { from: '21:00', to: '22:00', availability: 'usually' as const },
   ],
   timeZone: 'Europe/Lisbon',
   firstSubmittedAt: Date.UTC(2026, 10, 15, 4, 38),

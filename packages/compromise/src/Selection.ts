@@ -1,4 +1,4 @@
-import { type Availability, type Level, SLOTS_PER_DAY } from './Availability.js';
+import { type Availability, type RowAvailability, SLOTS_PER_DAY } from './Availability.js';
 
 /** How many slots apart two hunts must start: 30 minutes. */
 const MIN_DISTANCE = 6;
@@ -24,7 +24,7 @@ export interface Responder {
   readonly slots: ReadonlyArray<Availability>;
 }
 
-/** A valid pair of slots with its score. `bt1` is the earlier slot in the UTC day. */
+/** A valid pair of slots with its expected attendance. `bt1` is the earlier slot in the UTC day. */
 export interface RankedPair {
   readonly bt1: number;
   readonly bt2: number;
@@ -34,23 +34,23 @@ export interface RankedPair {
   readonly always: number;
 }
 
-/** Levels by weight in half-units: Never 0, Usually 1, Always 2. */
-const levelOf = { never: 0, usually: 1, always: 2 } as const;
+/** Each availability as a weight in half-units: Never 0, Usually 1, Always 2. */
+const weightOf = { never: 0, usually: 1, always: 2 } as const;
 
-/** Every responder's levels, one row of 288 half-unit weights each. */
-const levelTable = (responders: ReadonlyArray<Responder>): ReadonlyArray<Uint8Array> =>
-  responders.map(({ slots }) => Uint8Array.from(slots, (slot) => levelOf[slot]));
+/** Every responder's weights, one row of 288 half-units each. */
+const weightTable = (responders: ReadonlyArray<Responder>): ReadonlyArray<Uint8Array> =>
+  responders.map(({ slots }) => Uint8Array.from(slots, (slot) => weightOf[slot]));
 
-/** A pair's score in half-units, and its Always count: each player once, at their better slot. */
-const scorePair = (
+/** A pair's expected attendance in half-units, and its Always count: each player once, at their better slot. */
+const expectedAttendance = (
   table: ReadonlyArray<Uint8Array>,
   a: number,
   b: number,
 ): { readonly halves: number; readonly always: number } => {
   let halves = 0;
   let always = 0;
-  for (const levels of table) {
-    const best = Math.max(levels[a]!, levels[b]!);
+  for (const weights of table) {
+    const best = Math.max(weights[a]!, weights[b]!);
     halves += best;
     if (best === 2) always++;
   }
@@ -65,13 +65,13 @@ export const rankPairs = (
   responders: ReadonlyArray<Responder>,
   disabled: ReadonlySet<number>,
 ): ReadonlyArray<RankedPair> => {
-  const table = levelTable(responders);
+  const table = weightTable(responders);
   const pairs: RankedPair[] = [];
   for (let bt1 = 0; bt1 < SLOTS_PER_DAY; bt1++) {
     if (disabled.has(bt1)) continue;
     for (let bt2 = bt1 + MIN_DISTANCE; bt2 < SLOTS_PER_DAY; bt2++) {
       if (!isValidPair(bt1, bt2, disabled)) continue;
-      const { halves, always } = scorePair(table, bt1, bt2);
+      const { halves, always } = expectedAttendance(table, bt1, bt2);
       pairs.push({ bt1, bt2, attendance: halves / 2, always });
     }
   }
@@ -80,10 +80,10 @@ export const rankPairs = (
   );
 };
 
-/** A responder counted at a hunt, with the level they count at there. */
+/** A responder counted at a hunt, with the availability they count at there. */
 export interface Member {
   readonly id: string;
-  readonly level: Level;
+  readonly availability: RowAvailability;
 }
 
 /** How a pair of slots splits the responders. Players are not assigned to a hunt. */
@@ -94,7 +94,7 @@ export interface PairGroups {
   readonly bt2Only: ReadonlyArray<Member>;
   /** Equally available at both, and above Never. */
   readonly flexible: ReadonlyArray<Member>;
-  /** Never at both. Only their ids, as there is no level to show. */
+  /** Never at both. Only their ids, as there is no availability to show. */
   readonly neither: ReadonlyArray<string>;
   /**
    * Whether a hunt brings no player the other does not: BT2 adds nobody when
@@ -103,7 +103,7 @@ export interface PairGroups {
   readonly addsNobody: { readonly bt1: boolean; readonly bt2: boolean };
 }
 
-const levelNames = ['never', 'usually', 'always'] as const;
+const availabilityOfWeight = ['never', 'usually', 'always'] as const;
 
 /** Who can come to which hunt when the two schedules are `bt1` and `bt2`. */
 export const describePair = (
@@ -116,9 +116,9 @@ export const describePair = (
   const flexible: Member[] = [];
   const neither: string[] = [];
   for (const { id, slots } of responders) {
-    const x = levelOf[slots[bt1]!];
-    const y = levelOf[slots[bt2]!];
-    const member = { id, level: levelNames[Math.max(x, y)] as Level };
+    const x = weightOf[slots[bt1]!];
+    const y = weightOf[slots[bt2]!];
+    const member = { id, availability: availabilityOfWeight[Math.max(x, y)] as RowAvailability };
     if (x > y) bt1Only.push(member);
     else if (y > x) bt2Only.push(member);
     else if (x > 0) flexible.push(member);
@@ -158,12 +158,12 @@ export const tieRuns = (
   bt1: number,
   bt2: number,
 ): TieRuns => {
-  const table = levelTable(responders);
-  const target = scorePair(table, bt1, bt2);
+  const table = weightTable(responders);
+  const target = expectedAttendance(table, bt1, bt2);
   const ties = (x: number, fixed: number): boolean => {
     if (!isValidPair(x, fixed, disabled)) return false;
-    const score = scorePair(table, x, fixed);
-    return score.halves === target.halves && score.always === target.always;
+    const attendance = expectedAttendance(table, x, fixed);
+    return attendance.halves === target.halves && attendance.always === target.always;
   };
   const run = (slot: number, fixed: number): SlotRange => {
     let before = 0;

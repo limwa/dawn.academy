@@ -40,7 +40,7 @@ export const found = (step: object): Model =>
 
 export const seed = formFromStored(
   {
-    rows: [{ from: '18:00', to: '20:30', level: 'always' }],
+    rows: [{ from: '18:00', to: '20:30', availability: 'always' }],
     timeZone: 'Europe/Lisbon',
   },
   'Europe/Lisbon',
