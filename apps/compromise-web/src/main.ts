@@ -7,6 +7,7 @@ import {
 } from '@dawn.academy/compromise/Api';
 import {
   addRow,
+  type Availability,
   describeCoverage,
   type RowAvailability,
   RowAvailability as RowAvailabilitySchema,
@@ -1540,16 +1541,24 @@ const availabilityColour = {
   never: 'bg-gray-200',
 } as const;
 
+interface DaySegment {
+  readonly start: number;
+  readonly length: number;
+  readonly availability: Availability;
+}
+
+const noSegments: ReadonlyArray<DaySegment> = [];
+
 /** The whole local day from midnight: one segment per stretch of windows at one availability. */
 const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
   const slots = slotAvailability(form.rows);
   const segments = Array.reduce(
     slots,
-    [] as Array<{ start: number; length: number; availability: (typeof slots)[number] }>,
-    (acc, availability, start) => {
+    noSegments,
+    (acc, availability, start): ReadonlyArray<DaySegment> => {
       const last = acc[acc.length - 1];
       if (last !== undefined && last.availability === availability) {
-        return [...acc.slice(0, -1), { ...last, length: last.length + 1 }];
+        return [...acc.slice(0, -1), modifyFields(last, { length: (length) => length + 1 })];
       }
       return [...acc, { start, length: 1, availability }];
     },
