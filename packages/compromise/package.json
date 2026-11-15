@@ -18,12 +18,6 @@
       "import": "./dist/TimeZone.js",
       "default": "./dist/TimeZone.js"
     },
-    "./Placeholder": {
-      "@dawn.academy/source": "./src/Placeholder.ts",
-      "types": "./dist/Placeholder.d.ts",
-      "import": "./dist/Placeholder.js",
-      "default": "./dist/Placeholder.js"
-    },
     "./Selection": {
       "@dawn.academy/source": "./src/Selection.ts",
       "types": "./dist/Selection.d.ts",
