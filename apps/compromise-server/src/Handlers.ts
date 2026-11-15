@@ -135,9 +135,7 @@ export interface PollStore {
    * answers 'Open' without reading any response. The check and the read are one step inside the
    * object. Callers have passed the PIN gate.
    */
-  readonly getClosedResultsInput: (
-    code: string,
-  ) => Effect.Effect<ResultsSource | 'Open' | null>;
+  readonly getClosedResultsInput: (code: string) => Effect.Effect<ResultsSource | 'Open' | null>;
   /**
    * Stores the response of one roster entry. The first one sets the first-submitted time; every
    * one sets the last-changed time, both to `now` (milliseconds since the epoch). A closed poll

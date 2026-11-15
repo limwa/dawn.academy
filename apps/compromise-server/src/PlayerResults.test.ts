@@ -37,11 +37,16 @@ const setup = async () => {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     );
-  const created = await call('POST', '/api/polls', {}, {
-    allianceName: 'Dawn',
-    roster: 'Ana\nBen\nCy\nDee\nZoë',
-    pin: '1234',
-  });
+  const created = await call(
+    'POST',
+    '/api/polls',
+    {},
+    {
+      allianceName: 'Dawn',
+      roster: 'Ana\nBen\nCy\nDee\nZoë',
+      pin: '1234',
+    },
+  );
   const { code, managementKey } = (await created.json()) as {
     code: string;
     managementKey: string;

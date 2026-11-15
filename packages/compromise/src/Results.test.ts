@@ -235,9 +235,11 @@ describe('forPlayers', () => {
     expect(shown.selection?.slots).toEqual(full.selection?.slots);
     expect(shown.selection?.disabled).toEqual(full.selection?.disabled);
     const options = shown.selection?.options ?? [];
+    const fullOptions: ReadonlyArray<PairView> = full.selection?.options ?? [];
     expect(options.length).toBeGreaterThan(0);
+    expect(options).toHaveLength(fullOptions.length);
     for (const [index, option] of options.entries()) {
-      const { groups: _groups, ...summary } = full.selection?.options[index] as PairView;
+      const { groups: _groups, ...summary } = fullOptions[index] as PairView;
       expect(option).toEqual(summary);
     }
   });
