@@ -150,6 +150,36 @@ export interface Messages {
   readonly confirmDeletePoll: string;
   readonly deletePoll: string;
   readonly pollDeleted: string;
+
+  readonly manageKeyRefused: string;
+  readonly resultsUnavailable: string;
+  readonly noResultYet: string;
+  readonly yourTime: string;
+  readonly bestHeading: string;
+  readonly alternativeHeading: string;
+  readonly backToBest: string;
+  readonly huntName: (hunt: 1 | 2) => string;
+  readonly playersCount: (count: number) => string;
+  readonly tiedStarts: (from: string, to: string) => string;
+  readonly expectedAttendance: string;
+  readonly moreCanJoinEither: (count: number) => string;
+  readonly respondedOfRoster: (responded: number, roster: number) => string;
+  readonly validUntil: (date: string) => string;
+  readonly addsNobody: (hunt: string) => string;
+  readonly chartHeading: string;
+  readonly chartLabel: string;
+  readonly chartCaption: string;
+  readonly chartDisabledCaption: string;
+  readonly usuallyCountsHalf: string;
+  readonly whoCanComeHeading: string;
+  readonly groupOnly: (hunt: string) => string;
+  readonly groupEither: string;
+  readonly groupNeither: string;
+  readonly otherOptionsHeading: string;
+  readonly optionPair: (bt1: string, bt2: string) => string;
+  readonly optionBest: string;
+  readonly optionBelow: (amount: string) => string;
+  readonly noResponseHeading: (count: number) => string;
 }
 
 type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { readonly other: string };
@@ -306,6 +336,39 @@ const en: Messages = {
   confirmDeletePoll: 'Delete the poll for good',
   deletePoll: 'Delete the poll',
   pollDeleted: 'The poll was deleted. Both links now report no such poll.',
+
+  manageKeyRefused: 'This management link is not right. Check that you copied all of it.',
+  resultsUnavailable: 'Could not load the results. Try again later.',
+  noResultYet: 'No result yet. Nobody has responded.',
+  yourTime: 'your time',
+  bestHeading: 'Best Bear Hunt schedules',
+  alternativeHeading: 'Alternative schedules',
+  backToBest: '← Back to the best schedules',
+  huntName: (hunt) => `BT${hunt}`,
+  playersCount: (count) =>
+    pluralize('en', count, { one: `${count} player`, other: `${count} players` }),
+  tiedStarts: (from, to) => `Any start from ${from} – ${to} is equally good`,
+  expectedAttendance: 'expected attendance',
+  moreCanJoinEither: (count) => `${count} more can join either hunt`,
+  respondedOfRoster: (responded, roster) => `${responded} of ${roster} players responded`,
+  validUntil: (date) => `These schedules are valid until ${date}`,
+  addsNobody: (hunt) =>
+    `${hunt} adds nobody: no one is available only then, so the other hunt already reaches everyone counted.`,
+  chartHeading: 'Attendance across the day',
+  chartLabel: 'How many players are free for a hunt starting at each time of the day',
+  chartCaption:
+    'Players free for a hunt starting at each time. The shaded bands are the 30 minutes of BT1 and BT2.',
+  chartDisabledCaption: 'Red: disabled.',
+  usuallyCountsHalf: 'Usually (counts as half)',
+  whoCanComeHeading: 'Who can come',
+  groupOnly: (hunt) => `${hunt} only`,
+  groupEither: 'Either hunt',
+  groupNeither: 'Neither',
+  otherOptionsHeading: 'Other options',
+  optionPair: (bt1, bt2) => `${bt1} and ${bt2}`,
+  optionBest: 'best',
+  optionBelow: (amount) => `−${amount}`,
+  noResponseHeading: (count) => `No response yet · ${count}`,
 };
 
 /** Declared as a record over every language, so adding a language to `Language` demands its text. */

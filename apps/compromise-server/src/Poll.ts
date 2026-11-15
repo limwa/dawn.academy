@@ -13,6 +13,7 @@ import {
   type ResponseLookup,
   type RosterChange,
   type StoredManagedPoll,
+  type ResultsSource,
   type StoredResponse,
 } from './Handlers.ts';
 import { poll, relations, response, rosterEntry } from './schema.ts';
@@ -151,6 +152,29 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             }),
             Effect.orDie,
           ),
+        /**
+         * Everything the results are computed from, in one read: the poll's name, the roster in order
+         * and every response without its times. Resolves to null when nobody created a poll here.
+         */
+        getResultsInput: () =>
+          Effect.gen(function* () {
+            const found = yield* pollRow();
+            if (found === undefined) return null;
+
+            const roster = yield* db
+              .select({ id: rosterEntry.id, name: rosterEntry.name })
+              .from(rosterEntry)
+              .orderBy(asc(rosterEntry.position));
+            const responses = yield* db
+              .select({
+                entryId: response.rosterEntryId,
+                rows: response.rows,
+                timeZone: response.timeZone,
+              })
+              .from(response);
+            const source: ResultsSource = { allianceName: found.allianceName, roster, responses };
+            return source;
+          }).pipe(Effect.orDie),
         /** Resolves to the stored response, or to null in it while the name has none. */
         getResponse: (entryId: string) =>
           Effect.gen(function* () {

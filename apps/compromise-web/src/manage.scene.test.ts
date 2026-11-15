@@ -43,6 +43,7 @@ const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Mo
     _tag: 'Manage',
     code: 'abc234',
     key: 's3cret',
+    results: { _tag: 'Loading' },
     manage: {
       code: 'abc234',
       key: 's3cret',

@@ -184,7 +184,7 @@ export const FetchManagedPoll = Command.define('FetchManagedPoll', {
       const poll = yield* client.management.getManagedPoll({ params: { code } });
       return Message.LoadedPoll(poll);
     }).pipe(
-      Effect.catchTag('WrongManagementKey', () =>
+      Effect.catchTag('WrongPin', () =>
         Effect.succeed(Message.FailedLoadPoll({ reason: 'WrongKey' })),
       ),
       Effect.catchTag('PollNotFound', () =>

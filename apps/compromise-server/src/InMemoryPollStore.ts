@@ -31,7 +31,7 @@ export const makeInMemoryPollStore = () => {
    * How many times the poll was reached past the gate: every store method but `create` and the
    * gate's own `checkAccess`. `get` counts the reads that are not management ones.
    */
-  const calls = { get: 0, total: 0 };
+  const calls = { get: 0, results: 0, total: 0 };
   const touching =
     <A extends ReadonlyArray<unknown>, R>(f: (...args: A) => R) =>
     (...args: A): R => {
@@ -88,6 +88,22 @@ export const makeInMemoryPollStore = () => {
           _tag: 'Found',
           response: stored === undefined ? null : { rows: stored.rows, timeZone: stored.timeZone },
         } as const;
+      }),
+    ),
+    getResultsInput: touching((code) =>
+      Effect.sync(() => {
+        calls.results += 1;
+        const held = created.get(code);
+        if (held === undefined) return null;
+        return {
+          allianceName: held.poll.allianceName,
+          roster: held.roster.map(({ id, name }) => ({ id, name })),
+          responses: [...held.responses].map(([entryId, { rows, timeZone }]) => ({
+            entryId,
+            rows,
+            timeZone,
+          })),
+        };
       }),
     ),
     putResponse: touching((code, entryId, response, now) =>

@@ -7,6 +7,7 @@ import * as Schema from 'effect/Schema';
 import { Rows } from './Availability.js';
 import { PollCode } from './PollCode.js';
 import { PollInputProblem } from './PollInput.js';
+import { Results } from './Results.js';
 
 /** A poll input broke the rules in `PollInput`. The server checks them again, whatever the browser did. */
 export class InvalidPollInput extends Schema.TaggedError<InvalidPollInput>()(
@@ -82,21 +83,18 @@ export class PlayerGate extends HttpApiMiddleware.Service<PlayerGate>()('comprom
   error: [PollNotFound, WrongPin],
 }) {}
 
-/** The management secret is missing or wrong. A code nobody created gets `PollNotFound` instead. */
-export class WrongManagementKey extends Schema.TaggedError<WrongManagementKey>()(
-  'WrongManagementKey',
-  {},
-  { httpApiStatus: 401 },
-) {}
-
 /**
  * The management gate. It runs before an endpoint's own code and lets a request through only with
- * the poll's management secret (`managementKeyHeader`), never with the PIN, for the poll named by
- * the `:code` in the endpoint's path. See `ManagementGroup`.
+ * the poll's management secret (`managementKeyHeader`), for the poll named by the `:code` in the
+ * endpoint's path. Unlike `PlayerGate` it ignores the PIN: the PIN is shared with the whole
+ * alliance, so it must never open what only the poll creator may do. A code nobody created gets
+ * `PollNotFound`, and a missing or wrong key gets `WrongPin`, as in `PlayerGate`.
+ *
+ * The gate is attached to the whole `ManagementGroup`. See `ManagementGroup`.
  */
 export class ManagementGate extends HttpApiMiddleware.Service<ManagementGate>()(
   'compromise/ManagementGate',
-  { error: [PollNotFound, WrongManagementKey] },
+  { error: [PollNotFound, WrongPin] },
 ) {}
 
 /** The poll is closed: it takes no new responses and no corrections. The poll creator can reopen it. */
@@ -151,6 +149,22 @@ const submitResponse = HttpApiEndpoint.put('submitResponse', '/polls/:code/respo
   payload: ResponseBody,
   success: Schema.Struct({ saved: Schema.Literal(true) }),
   error: [PollNotFound, NoSuchName, InvalidTimeZone, PollClosed],
+});
+/** The results screen of the poll creator: the alliance's name and `Results`, every name included. */
+export const ManagementResults = Schema.Struct({
+  allianceName: Schema.String,
+  ...Results.fields,
+});
+export type ManagementResults = typeof ManagementResults.Type;
+
+/**
+ * The poll's results for the poll creator, computed on the server for today's date on every
+ * request and never stored: the whole screen, with every name, as `Results` describes it.
+ */
+const getResults = HttpApiEndpoint.get('getResults', '/polls/:code/manage/results', {
+  params: Schema.Struct({ code: Schema.String }),
+  success: ManagementResults,
+  error: PollNotFound,
 });
 
 /** Open to anyone: creating a poll needs no PIN, because there is nothing to protect yet. */
@@ -282,6 +296,7 @@ export const ManagementGroup = HttpApiGroup.make('management')
   .add(getManagedResponse)
   .add(deleteResponse)
   .add(deletePoll)
+  .add(getResults)
   .middleware(ManagementGate);
 
 /** Declared once: the Worker serves it and the web app derives its client from it. */

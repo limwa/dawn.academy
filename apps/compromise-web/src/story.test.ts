@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import {
   CreatePoll,
   FetchPoll,
+  FetchResults,
   ForgetPin,
   Message,
   type Model,
@@ -14,6 +15,7 @@ import {
   update,
 } from './main';
 import { FetchManagedPoll, Message as ManageMessage } from './Manage';
+import { resultsModel, sampleResults } from './results.fixture';
 
 const homeModel: Model = {
   language: 'en',
@@ -320,13 +322,13 @@ describe('opening a poll link', () => {
     );
   });
 
-  test('a management URL carries the code and the key, and reads the poll with the key', () => {
+  test('a management URL carries the code and the key, and the page starts out loading', () => {
     story(
       update,
       given(homeModel),
       message(Message.ChangedUrl({ url: urlTo('/poll/abc234/manage', Option.some('key=s3cret')) })),
       Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
-      Command.expectNone(),
+      Command.resolve(FetchResults, Message.FailedFetchResults({ reason: 'Unavailable' })),
       model((current) => {
         expect(current.page).toMatchObject({
           _tag: 'Manage',
@@ -346,6 +348,97 @@ describe('opening a poll link', () => {
       Command.expectNone(),
       model((current) => {
         expect(current.page).toMatchObject({ _tag: 'NotFound', path: '/nowhere' });
+      }),
+    );
+  });
+});
+
+describe('results on the management page', () => {
+  const open = () =>
+    message(Message.ChangedUrl({ url: urlTo('/poll/abc234/manage', Option.some('key=s3cret')) }));
+
+  test('opening the management link loads the results with the key', () => {
+    story(
+      update,
+      given(homeModel),
+      open(),
+      Command.expectHas(FetchResults({ code: 'abc234', key: 's3cret' })),
+      Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
+      Command.resolve(
+        FetchResults,
+        Message.SucceededFetchResults({
+          results: sampleResults,
+          deviceTimeZone: 'Asia/Kolkata',
+          deviceOffset: 330,
+        }),
+      ),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          _tag: 'Manage',
+          results: { _tag: 'Loaded', selected: 0, showLocal: false },
+        });
+      }),
+    );
+  });
+
+  test('a wrong key, an unknown poll and a failed load each say so', () => {
+    for (const [reason, tag] of [
+      ['WrongKey', 'Refused'],
+      ['NoSuchPoll', 'NoSuchPoll'],
+      ['Unavailable', 'Unavailable'],
+    ] as const) {
+      story(
+        update,
+        given(homeModel),
+        open(),
+        Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
+        Command.resolve(FetchResults, Message.FailedFetchResults({ reason })),
+        model((current) => {
+          expect(current.page).toMatchObject({ results: { _tag: tag } });
+        }),
+      );
+    }
+  });
+
+  test('selecting another option re-points the screen, and the link back returns to the best', () => {
+    story(
+      update,
+      given(resultsModel()),
+      message(Message.ClickedResultsOption({ index: 1 })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({ results: { selected: 1 } });
+      }),
+      message(Message.ClickedBackToBestResults()),
+      model((current) => {
+        expect(current.page).toMatchObject({ results: { selected: 0 } });
+      }),
+    );
+  });
+
+  test('an option that is not on the list is ignored', () => {
+    story(
+      update,
+      given(resultsModel()),
+      message(Message.ClickedResultsOption({ index: 7 })),
+      model((current) => {
+        expect(current.page).toMatchObject({ results: { selected: 0 } });
+      }),
+    );
+  });
+
+  test('the local time toggle changes the labels only, not the option on screen', () => {
+    story(
+      update,
+      given(resultsModel()),
+      message(Message.ClickedResultsOption({ index: 1 })),
+      message(Message.ClickedToggleResultsLocal()),
+      model((current) => {
+        expect(current.page).toMatchObject({ results: { selected: 1, showLocal: true } });
+      }),
+      message(Message.ClickedToggleResultsLocal()),
+      model((current) => {
+        expect(current.page).toMatchObject({ results: { selected: 1, showLocal: false } });
       }),
     );
   });

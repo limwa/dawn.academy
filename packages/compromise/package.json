@@ -30,6 +30,12 @@
       "import": "./dist/Selection.js",
       "default": "./dist/Selection.js"
     },
+    "./Results": {
+      "@dawn.academy/source": "./src/Results.ts",
+      "types": "./dist/Results.d.ts",
+      "import": "./dist/Results.js",
+      "default": "./dist/Results.js"
+    },
     "./PollCode": {
       "@dawn.academy/source": "./src/PollCode.ts",
       "types": "./dist/PollCode.d.ts",

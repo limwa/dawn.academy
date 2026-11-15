@@ -1,0 +1,68 @@
+import type { ManagementResults } from '@dawn.academy/compromise/Api';
+import type { PairView } from '@dawn.academy/compromise/Results';
+
+import type { Model } from './main';
+import { init as initManage } from './Manage';
+
+const slot = (hours: number, minutes = 0): number => (hours * 60 + minutes) / 5;
+
+const option = (overrides: Partial<PairView> = {}): PairView => ({
+  bt1: slot(10),
+  bt2: slot(20),
+  attendance: 2.5,
+  always: 2,
+  belowBest: 0,
+  ties: {
+    bt1: { from: slot(10), to: slot(10, 20) },
+    bt2: { from: slot(20), to: slot(20) },
+  },
+  counts: { bt1Only: 2, bt2Only: 1, flexible: 0, neither: 1 },
+  addsNobody: { bt1: false, bt2: false },
+  groups: {
+    bt1Only: [
+      { name: 'Ana', level: 'always' },
+      { name: 'Ben', level: 'usually' },
+    ],
+    bt2Only: [{ name: 'Cy', level: 'always' }],
+    flexible: [],
+    neither: ['Dee'],
+  },
+  ...overrides,
+});
+
+/** Results for a poll of five names, one of whom has not responded. */
+export const sampleResults: ManagementResults = {
+  allianceName: 'Dawn',
+  date: '2026-07-01',
+  rosterSize: 5,
+  responseCount: 4,
+  validUntil: '2026-10-25T01:00:00.000Z',
+  noResponse: ['Eve'],
+  selection: {
+    slots: Array.from({ length: 288 }, (_, i) => ({
+      always: i >= slot(10) && i <= slot(11, 30) ? 2 : 0,
+      usually: i >= slot(10) && i <= slot(11, 30) ? 1 : 0,
+    })),
+    disabled: [],
+    options: [option(), option({ bt1: slot(11), bt2: slot(21), attendance: 2, belowBest: 0.5 })],
+  },
+};
+
+export const resultsModel = (results: ManagementResults = sampleResults): Model => ({
+  language: 'en',
+  origin: 'https://compromise.dawn.academy',
+  page: {
+    _tag: 'Manage',
+    code: 'abc234',
+    key: 's3cret',
+    manage: initManage('abc234', 's3cret').model,
+    results: {
+      _tag: 'Loaded',
+      results,
+      selected: 0,
+      showLocal: false,
+      deviceTimeZone: 'Asia/Kolkata',
+      deviceOffset: 330,
+    },
+  },
+});

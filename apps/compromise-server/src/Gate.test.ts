@@ -217,7 +217,7 @@ describe('every management endpoint', () => {
       const response = await call(endpoint.method, pathFor(endpoint, code));
       expect(response.status, endpoint.identifier).toBe(401);
       expect(await response.json(), endpoint.identifier).toMatchObject({
-        _tag: 'WrongManagementKey',
+        _tag: 'WrongPin',
       });
     }
     expect(calls.total).toBe(0);
@@ -228,6 +228,29 @@ describe('every management endpoint', () => {
     for (const { endpoint } of managementEndpoints()) {
       const response = await call(endpoint.method, pathFor(endpoint, code), {
         [pinHeader]: '1234',
+      });
+      expect(response.status, endpoint.identifier).toBe(401);
+    }
+    expect(calls.total).toBe(0);
+  });
+
+  test('refuses a wrong key beside the right PIN', async () => {
+    const { call, code, calls } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      const response = await call(endpoint.method, pathFor(endpoint, code), {
+        [pinHeader]: '1234',
+        [managementKeyHeader]: 'not-the-key',
+      });
+      expect(response.status, endpoint.identifier).toBe(401);
+    }
+    expect(calls.total).toBe(0);
+  });
+
+  test('refuses an empty key', async () => {
+    const { call, code, calls } = await setup();
+    for (const { endpoint } of managementEndpoints()) {
+      const response = await call(endpoint.method, pathFor(endpoint, code), {
+        [managementKeyHeader]: '',
       });
       expect(response.status, endpoint.identifier).toBe(401);
     }
@@ -293,6 +316,65 @@ describe('every management endpoint', () => {
         expect(await response.json(), endpoint.identifier).toMatchObject({ _tag: 'NoSuchName' });
       }
     }
+  });
+});
+
+describe('results through the management gate', () => {
+  const resultsPath = (code: string) => `/api/polls/${code}/manage/results`;
+  const put = (call: Awaited<ReturnType<typeof setup>>['call'], code: string, id: string) =>
+    call(
+      'PUT',
+      `/api/polls/${code}/responses/${id}`,
+      { [pinHeader]: '1234' },
+      JSON.stringify({ rows: [{ from: '18:00', to: '20:00', level: 'always' }], timeZone: 'UTC' }),
+    );
+
+  test('says there is no result yet while nobody has responded, and lists the roster', async () => {
+    const { call, code, managementKey } = await setup();
+    const response = await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      allianceName: 'Dawn',
+      rosterSize: 2,
+      responseCount: 0,
+      noResponse: ['Ana', 'Ben'],
+      validUntil: null,
+      selection: null,
+    });
+  });
+
+  test('computes the results on every request from the stored responses', async () => {
+    const { call, code, managementKey } = await setup();
+    const read = async () =>
+      (
+        await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey })
+      ).json() as Promise<{
+        responseCount: number;
+        noResponse: string[];
+        selection: { options: Array<{ attendance: number }> } | null;
+      }>;
+    expect((await read()).selection).toBeNull();
+
+    await put(call, code, 'id-0');
+    const one = await read();
+    expect(one.responseCount).toBe(1);
+    expect(one.noResponse).toEqual(['Ben']);
+    expect(one.selection?.options[0]?.attendance).toBe(1);
+
+    await put(call, code, 'id-1');
+    const two = await read();
+    expect(two.responseCount).toBe(2);
+    expect(two.noResponse).toEqual([]);
+    expect(two.selection?.options[0]?.attendance).toBe(2);
+  });
+
+  test('keeps no results of its own: the stored poll holds only responses', async () => {
+    const { call, code, managementKey, created } = await setup();
+    await put(call, code, 'id-0');
+    await call('GET', resultsPath(code), { [managementKeyHeader]: managementKey });
+    const held = created.get(code)!;
+    expect(Object.keys(held).filter((key) => /result/i.test(key))).toEqual([]);
+    expect(held.responses.size).toBe(1);
   });
 });
 
