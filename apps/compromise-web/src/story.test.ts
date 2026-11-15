@@ -25,6 +25,7 @@ const homeModel: Model = {
     allianceName: '',
     roster: '',
     pin: '',
+    slotRules: [],
     creation: { _tag: 'Editing' },
   },
 };
@@ -146,6 +147,7 @@ describe('creating a poll', () => {
 });
 
 const found = Message.SucceededFetchPoll({
+  slotRules: [],
   allianceName: 'Dawn',
   roster: [{ id: 'a', name: 'Ana', responded: false }],
   responseCount: 0,

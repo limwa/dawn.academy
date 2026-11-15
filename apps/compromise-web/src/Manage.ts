@@ -1,10 +1,12 @@
 import {
   CompromiseApi,
   ManagedResponse,
+  ManagedSlotRule,
   managementKeyHeader,
   RosterEntry,
 } from '@dawn.academy/compromise/Api';
 import { PollInputProblem } from '@dawn.academy/compromise/PollInput';
+import { matchStoredRules, SlotRuleInput, withoutTime } from '@dawn.academy/compromise/SlotRules';
 import { Array, Effect, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpClient from 'effect/http/HttpClient';
@@ -29,6 +31,7 @@ import {
   problemView,
   secondaryButtonStyle,
 } from './Shared';
+import * as SlotRulesEditor from './SlotRulesEditor';
 
 /**
  * The poll creator's controls, as a Submodel the manage page embeds. Each concern is its own
@@ -82,6 +85,11 @@ const Ready = Schema.Struct({
     pin: Schema.String,
     status: FormStatus,
   }),
+  /** The rules as the server holds them, with when each was added and how many answered before. */
+  savedRules: Schema.Array(ManagedSlotRule),
+  /** The rules as edited: the server's until the poll creator changes them. */
+  rules: Schema.Array(SlotRuleInput),
+  rulesStatus: FormStatus,
   newName: Schema.Struct({ value: Schema.String, status: FormStatus }),
   renaming: Schema.Option(Renaming),
   /** The id of a name with a response that is waiting for the poll creator to confirm its removal. */
@@ -118,6 +126,7 @@ export const Message = defineMessageUnion({
     closed: Schema.Boolean,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    slotRules: Schema.Array(ManagedSlotRule),
   },
   FailedLoadPoll: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
   FailedAction: {},
@@ -128,6 +137,12 @@ export const Message = defineMessageUnion({
   SucceededSaveSettings: {},
   RejectedSaveSettings: { problems: Schema.Array(PollInputProblem) },
   FailedSaveSettings: {},
+
+  GotRulesMessage: { message: SlotRulesEditor.Message },
+  SubmittedRules: {},
+  SucceededSaveRules: { slotRules: Schema.Array(ManagedSlotRule) },
+  RejectedSaveRules: { problems: Schema.Array(PollInputProblem) },
+  FailedSaveRules: {},
 
   ClickedSetClosed: { closed: Schema.Boolean },
   SucceededSetClosed: {},
@@ -232,6 +247,26 @@ export const SetClosed = Command.define('SetClosed', {
     }).pipe(sendFailed, Effect.provide(Http.layer)),
 });
 
+export const SaveSlotRules = Command.define('SaveSlotRules', {
+  args: { code: Schema.String, key: Schema.String, slotRules: Schema.Array(SlotRuleInput) },
+  messages: [Message.SucceededSaveRules, Message.RejectedSaveRules, Message.FailedSaveRules],
+  execute: ({ code, key, slotRules }) =>
+    Effect.gen(function* () {
+      const client = yield* managementClient(key);
+      const saved = yield* client.management.updateSlotRules({
+        params: { code },
+        payload: { slotRules },
+      });
+      return Message.SucceededSaveRules({ slotRules: saved.slotRules });
+    }).pipe(
+      Effect.catchTag('InvalidPollInput', ({ problems }) =>
+        Effect.succeed(Message.RejectedSaveRules({ problems })),
+      ),
+      Effect.catchCause(() => Effect.succeed(Message.FailedSaveRules())),
+      Effect.provide(Http.layer),
+    ),
+});
+
 export const AddName = Command.define('AddName', {
   args: { code: Schema.String, key: Schema.String, name: Schema.String },
   messages: [Message.SucceededAddName, Message.RejectedAddName, Message.FailedAddName],
@@ -330,8 +365,12 @@ const readyFrom = (poll: {
   closed: boolean;
   roster: ReadonlyArray<RosterEntry>;
   responseCount: number;
+  slotRules: ReadonlyArray<ManagedSlotRule>;
 }): Ready => ({
   ...poll,
+  savedRules: poll.slotRules,
+  rules: poll.slotRules.map(({ rule }) => withoutTime(rule)),
+  rulesStatus: FormStatus.Idle(),
   settings: { allianceName: poll.allianceName, pin: poll.pin, status: FormStatus.Idle() },
   newName: { value: '', status: FormStatus.Idle() },
   renaming: Option.none(),
@@ -396,6 +435,7 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
             closed: poll.closed,
             roster: poll.roster,
             responseCount: poll.responseCount,
+            savedRules: poll.slotRules,
           }),
         }),
         Deleted: () => ({ model }),
@@ -461,6 +501,41 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
         ...ready,
         settings: withStatus(ready.settings, FormStatus.Failed()),
       })),
+    }),
+
+    GotRulesMessage: ({ message: editorMessage }) => ({
+      model: onReady(model, (ready) => ({
+        ...ready,
+        rules: SlotRulesEditor.update(ready.rules, editorMessage),
+        rulesStatus: FormStatus.Idle(),
+      })),
+    }),
+    SubmittedRules: () =>
+      withReady(model, (ready) =>
+        ready.rulesStatus._tag === 'Saving'
+          ? { model }
+          : {
+              model: setReady(model, { ...ready, rulesStatus: FormStatus.Saving() }),
+              commands: [
+                SaveSlotRules({ code: model.code, key: model.key, slotRules: ready.rules }),
+              ],
+            },
+      ),
+    SucceededSaveRules: ({ slotRules }) => ({
+      model: onReady(model, (ready) => ({
+        ...ready,
+        savedRules: slotRules,
+        rulesStatus: FormStatus.Saved(),
+      })),
+    }),
+    RejectedSaveRules: ({ problems }) => ({
+      model: onReady(model, (ready) => ({
+        ...ready,
+        rulesStatus: FormStatus.Rejected({ problems }),
+      })),
+    }),
+    FailedSaveRules: () => ({
+      model: onReady(model, (ready) => ({ ...ready, rulesStatus: FormStatus.Failed() })),
     }),
 
     ClickedSetClosed: ({ closed }) => ({
@@ -737,6 +812,53 @@ const linksSection = (model: Model, origin: string, t: Messages, h: HtmlBuilder<
         h,
       ),
       h.p([h.Class('text-sm')], [t.managementLinkWarning]),
+    ],
+  );
+
+/**
+ * What the poll creator should know about the notes in the list as it stands: for a new or changed
+ * note, every player who already responded answered without seeing it; for a saved one, how many
+ * responded before it was added.
+ */
+const noteWarnings = (ready: Ready, t: Messages): ReadonlyArray<string> => {
+  const matches = matchStoredRules(
+    ready.savedRules.map(({ rule }) => rule),
+    ready.rules,
+  );
+  return Array.flatMap(ready.rules, (rule, index) => {
+    if (rule._tag !== 'Note') return [];
+    const saved = matches[index];
+    const count =
+      saved === undefined ? ready.responseCount : ready.savedRules[saved]!.answeredBefore;
+    if (count === 0) return [];
+    return [(saved === undefined ? t.noteUnsavedWarning : t.noteSavedWarning)(index + 1, count)];
+  });
+};
+
+const slotRulesSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Html =>
+  h.section(
+    [h.Class(sectionStyle)],
+    [
+      h.h2([h.Class('text-xl font-semibold')], [t.slotRulesHeading]),
+      SlotRulesEditor.view(
+        ready.rules,
+        'manage-rule',
+        (message) => Message.GotRulesMessage({ message }),
+        t,
+        h,
+      ),
+      ...Array.map(noteWarnings(ready, t), (warning) =>
+        h.keyed('p')(
+          warning,
+          [h.Role('status'), h.Class('border border-amber-700 p-3 text-sm')],
+          [warning],
+        ),
+      ),
+      h.button(
+        [h.Type('button'), h.Class(buttonStyle), h.OnClick(Message.SubmittedRules())],
+        [t.saveSlotRules],
+      ),
+      statusView(ready.rulesStatus, t.slotRulesSaved, t.slotRulesFailed, t, h),
     ],
   );
 
@@ -1161,6 +1283,7 @@ export const view = defineView<
           h.h2([h.Class(h1Style)], [ready.allianceName]),
           ready.actionFailed ? h.p([h.Role('alert')], [t.actionFailed]) : h.empty,
           openingSection(ready, t, h),
+          slotRulesSection(ready, t, h),
           responsesSection(ready, t, h),
           rosterSection(ready, t, h),
           settingsSection(ready, t, h),

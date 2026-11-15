@@ -30,6 +30,7 @@ import {
   type SlotRuleInput,
   stampRules,
   validateSlotRules,
+  withoutTime,
 } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
 import * as Clock from 'effect/Clock';
@@ -329,12 +330,6 @@ export const makePlayerHandlers = (store: PollStore) =>
       ),
   );
 
-/** A rule without the time it was added. */
-const withoutTime = (rule: SlotRule): SlotRuleInput => {
-  const { addedAt: _addedAt, ...input } = rule;
-  return input;
-};
-
 /** The rules with how many players responded before each existed. */
 const managedRules = (
   rules: ReadonlyArray<SlotRule>,
@@ -379,7 +374,10 @@ export const makeManagementHandlers = (store: PollStore) => {
           Effect.flatMap((found) => {
             if (found === null) return notFound(params.code);
             const { lastChangedTimes, slotRules, ...rest } = found;
-            return Effect.succeed({ ...rest, slotRules: managedRules(slotRules, lastChangedTimes) });
+            return Effect.succeed({
+              ...rest,
+              slotRules: managedRules(slotRules, lastChangedTimes),
+            });
           }),
         ),
       )

@@ -9,8 +9,8 @@ import {
   PollNotFound,
 } from '@dawn.academy/compromise/Api';
 import { normalise } from '@dawn.academy/compromise/Availability';
-import type { SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import { hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
+import type { SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import * as Effect from 'effect/Effect';
 import * as HttpApiTest from 'effect/http-api/HttpApiTest';
 import * as HttpServer from 'effect/http/HttpServer';
@@ -733,11 +733,7 @@ describe('slot rules', () => {
       }),
     );
 
-  const setRules = (
-    store: PollStore,
-    code: string,
-    slotRules: ReadonlyArray<SlotRuleInput>,
-  ) =>
+  const setRules = (store: PollStore, code: string, slotRules: ReadonlyArray<SlotRuleInput>) =>
     run(store, (client) =>
       client.management.updateSlotRules({ params: { code }, payload: { slotRules } }),
     );
@@ -818,7 +814,10 @@ describe('slot rules', () => {
     const code = await withPoll(store);
     const first = await setRules(store, code, [note, disable]);
     await settle();
-    const second = await setRules(store, code, [{ ...note, direction: 'earlier' } as SlotRuleInput, disable]);
+    const second = await setRules(store, code, [
+      { ...note, direction: 'earlier' } as SlotRuleInput,
+      disable,
+    ]);
     expect(second.slotRules[1]!.rule.addedAt).toBe(first.slotRules[1]!.rule.addedAt);
     expect(second.slotRules[0]!.rule.addedAt).toBeGreaterThan(first.slotRules[0]!.rule.addedAt);
   });
@@ -857,7 +856,8 @@ describe('slot rules', () => {
     const { store } = makeStore();
     const code = await withPoll(store);
     await respond(store, code, 'id-0');
-    const results = () => run(store, (client) => client.management.getResults({ params: { code } }));
+    const results = () =>
+      run(store, (client) => client.management.getResults({ params: { code } }));
 
     const open = await results();
     const best = open.selection!.options[0]!;

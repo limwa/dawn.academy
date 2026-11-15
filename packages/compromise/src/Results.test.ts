@@ -191,7 +191,9 @@ describe('computeResults and disabled slots', () => {
   });
 
   it('has no selection when no valid pair is left', () => {
-    const rules: ReadonlyArray<SlotRuleInput> = [{ _tag: 'Disable', from: 0, to: SLOTS_PER_DAY - 1 }];
+    const rules: ReadonlyArray<SlotRuleInput> = [
+      { _tag: 'Disable', from: 0, to: SLOTS_PER_DAY - 1 },
+    ];
     const results = computeResults(
       input(['Ana'], [freeResponse('Ana', '10:00', '12:00')], { rules }),
     );
@@ -210,10 +212,7 @@ describe('computeResults is a function of its input', () => {
 });
 
 describe('computeResults and slot notes', () => {
-  const responses = [
-    freeResponse('Ana', '10:00', '12:00'),
-    freeResponse('Ben', '20:00', '22:00'),
-  ];
+  const responses = [freeResponse('Ana', '10:00', '12:00'), freeResponse('Ben', '20:00', '22:00')];
 
   it('shows no note while no rule carries one', () => {
     const best = computeResults(input(['Ana', 'Ben'], responses)).selection!.options[0]!;

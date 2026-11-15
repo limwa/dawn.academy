@@ -124,7 +124,10 @@ export type SlotRuling =
 export const resolveSlotRules = (
   rules: ReadonlyArray<SlotRuleInput>,
 ): ReadonlyArray<SlotRuling | undefined> => {
-  const resolved: Array<SlotRuling | undefined> = Array.from({ length: SLOTS_PER_DAY }, () => undefined);
+  const resolved: Array<SlotRuling | undefined> = Array.from(
+    { length: SLOTS_PER_DAY },
+    () => undefined,
+  );
   rules.forEach((rule, position) => {
     for (let slot = 0; slot < SLOTS_PER_DAY; slot++) {
       if (!slotInRange(slot, rule.from, rule.to)) continue;
@@ -154,25 +157,46 @@ const sameContent = (a: SlotRuleInput, b: SlotRuleInput): boolean =>
   a._tag === b._tag &&
   a.from === b.from &&
   a.to === b.to &&
-  (a._tag !== 'Note' ||
-    (b._tag === 'Note' && a.direction === b.direction && a.time === b.time));
+  (a._tag !== 'Note' || (b._tag === 'Note' && a.direction === b.direction && a.time === b.time));
+
+/**
+ * For each rule of a new list, the position of the stored rule it leaves as it was, or undefined
+ * for a rule that is new or changed. Each stored rule is matched at most once, so a copy of it
+ * counts as new.
+ */
+export const matchStoredRules = (
+  stored: ReadonlyArray<SlotRuleInput>,
+  incoming: ReadonlyArray<SlotRuleInput>,
+): ReadonlyArray<number | undefined> => {
+  const claimed = new Set<number>();
+  return incoming.map((rule) => {
+    const at = stored.findIndex(
+      (candidate, position) => !claimed.has(position) && sameContent(candidate, rule),
+    );
+    if (at === -1) return undefined;
+    claimed.add(at);
+    return at;
+  });
+};
 
 /**
  * The stored form of a list the poll creator sent. A rule identical to one already stored keeps
  * the time it was added, wherever it moved in the list. A new or changed rule is stamped `now`.
- * Each stored rule is kept for at most one new rule, so a copy of it counts as new.
  */
 export const stampRules = (
   stored: ReadonlyArray<SlotRule>,
   incoming: ReadonlyArray<SlotRuleInput>,
   now: number,
-): ReadonlyArray<SlotRule> => {
-  const unclaimed = [...stored];
-  return incoming.map((rule): SlotRule => {
-    const at = unclaimed.findIndex((candidate) => sameContent(candidate, rule));
-    const kept = at === -1 ? undefined : unclaimed.splice(at, 1)[0];
-    return { ...rule, addedAt: kept?.addedAt ?? now };
-  });
+): ReadonlyArray<SlotRule> =>
+  matchStoredRules(stored, incoming).map((at, position): SlotRule => ({
+    ...incoming[position]!,
+    addedAt: at === undefined ? now : stored[at]!.addedAt,
+  }));
+
+/** A stored rule without the time it was added. */
+export const withoutTime = (rule: SlotRule): SlotRuleInput => {
+  const { addedAt: _addedAt, ...input } = rule;
+  return input;
 };
 
 /**
@@ -189,8 +213,7 @@ const MINUTES_PER_DAY = 24 * 60;
  * Rules are fixed in UTC, so what a player reads moves when their clocks change.
  */
 export const localMinutesOf = (slot: number, timeZone: string, date: Date): number =>
-  (((slot * SLOT_MINUTES + utcOffsetMinutes(timeZone, date)) % MINUTES_PER_DAY) +
-    MINUTES_PER_DAY) %
+  (((slot * SLOT_MINUTES + utcOffsetMinutes(timeZone, date)) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
   MINUTES_PER_DAY;
 
 /**

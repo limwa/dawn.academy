@@ -180,6 +180,39 @@ export interface Messages {
   readonly optionBest: string;
   readonly optionBelow: (amount: string) => string;
   readonly noResponseHeading: (count: number) => string;
+
+  /** Slot rules: the editor, shown on the creation screen and the management page. */
+  readonly slotRulesHeading: string;
+  readonly slotRulesHint: string;
+  readonly noSlotRules: string;
+  readonly addSlotRule: string;
+  readonly slotRuleLimit: (max: number) => string;
+  readonly slotRuleLabel: (position: number) => string;
+  readonly removeSlotRule: (position: number) => string;
+  readonly slotRuleKindLabel: (position: number) => string;
+  readonly slotRuleKindDisable: string;
+  readonly slotRuleKindEarlier: string;
+  readonly slotRuleKindLater: string;
+  readonly slotRuleFrom: (position: number) => string;
+  readonly slotRuleTo: (position: number) => string;
+  readonly slotRuleNoteTime: (position: number) => string;
+  readonly slotRuleNoteTimeHint: string;
+  readonly tooManySlotRules: (count: number, max: number) => string;
+  readonly invalidSlotRule: (position: number) => string;
+  readonly noteTimeInsideRange: (position: number) => string;
+  readonly saveSlotRules: string;
+  readonly slotRulesSaved: string;
+  readonly slotRulesFailed: string;
+  /** Warns that players answered before a note existed: `count` is how many. */
+  readonly noteUnsavedWarning: (position: number, count: number) => string;
+  readonly noteSavedWarning: (position: number, count: number) => string;
+
+  /** What a slot rule says to the people who see it. A time is passed in, never a name. */
+  readonly noteEarlier: (time: string) => string;
+  readonly noteLater: (time: string) => string;
+  readonly slotDisabledLine: string;
+  readonly huntNote: (hunt: string, note: string) => string;
+  readonly noValidPair: string;
 }
 
 type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { readonly other: string };
@@ -369,6 +402,46 @@ const en: Messages = {
   optionBest: 'best',
   optionBelow: (amount) => `−${amount}`,
   noResponseHeading: (count) => `No response yet · ${count}`,
+
+  slotRulesHeading: 'Slot rules',
+  slotRulesHint:
+    'A rule covers a range of start times, in UTC. It either disables those slots or adds a note for players. Where a disabling range and a note overlap, disabled wins.',
+  noSlotRules: 'No rules yet. Every slot can be selected.',
+  addSlotRule: '+ Add a rule',
+  slotRuleLimit: (max) => `A poll can have at most ${max} rules.`,
+  slotRuleLabel: (position) => `Rule ${position}`,
+  removeSlotRule: (position) => `Remove rule ${position}`,
+  slotRuleKindLabel: (position) => `What rule ${position} does`,
+  slotRuleKindDisable: 'Disable these slots',
+  slotRuleKindEarlier: 'Note: on some days the hunt starts earlier',
+  slotRuleKindLater: 'Note: on some days the hunt starts later',
+  slotRuleFrom: (position) => `First start, rule ${position} (UTC)`,
+  slotRuleTo: (position) => `Last start, rule ${position} (UTC)`,
+  slotRuleNoteTime: (position) => `Starts at, rule ${position} (UTC)`,
+  slotRuleNoteTimeHint: 'A time outside the range above, to 5 minutes.',
+  tooManySlotRules: (count, max) => `There are ${count} rules. A poll can have at most ${max}.`,
+  invalidSlotRule: (position) => `Rule ${position} has a time that is not a 5-minute mark.`,
+  noteTimeInsideRange: (position) =>
+    `The time in rule ${position} must be outside the range the rule covers.`,
+  saveSlotRules: 'Save rules',
+  slotRulesSaved: 'Rules saved.',
+  slotRulesFailed: 'Could not save the rules. Try again.',
+  noteUnsavedWarning: (position, count) =>
+    pluralize('en', count, {
+      one: `Rule ${position}: ${count} player already responded and will not have seen this note.`,
+      other: `Rule ${position}: ${count} players already responded and will not have seen this note.`,
+    }),
+  noteSavedWarning: (position, count) =>
+    pluralize('en', count, {
+      one: `Rule ${position}: ${count} player responded before this note existed.`,
+      other: `Rule ${position}: ${count} players responded before this note existed.`,
+    }),
+
+  noteEarlier: (time) => `On some days, this hunt starts earlier, at ${time}.`,
+  noteLater: (time) => `On some days, this hunt starts later, at ${time}.`,
+  slotDisabledLine: 'Your answer is kept, but it is not being considered right now.',
+  huntNote: (hunt, note) => `${hunt}: ${note}`,
+  noValidPair: 'Every slot is disabled, so no schedule can be selected.',
 };
 
 /** Declared as a record over every language, so adding a language to `Language` demands its text. */

@@ -28,6 +28,7 @@ const poll = {
     { id: 'b', name: 'Ben', responded: false },
   ],
   responseCount: 1,
+  slotRules: [],
 };
 
 const loading: Model = init('abc234', 's3cret').model;

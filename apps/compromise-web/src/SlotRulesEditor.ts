@@ -1,0 +1,263 @@
+import {
+  formatTime,
+  parseTime,
+  SLOT_MINUTES,
+  SLOTS_PER_DAY,
+  type Time,
+} from '@dawn.academy/compromise/Availability';
+import {
+  MAX_SLOT_RULES,
+  type SlotRuleInput,
+  validateSlotRules,
+} from '@dawn.academy/compromise/SlotRules';
+import { Array, Option, Schema } from 'effect';
+import type { Html, HtmlBuilder } from 'foldkit/html';
+import { defineMessageUnion } from 'foldkit/message';
+
+import type { Messages } from './Catalogue';
+import { fieldStyle, problemView } from './Shared';
+
+/**
+ * The editor of a list of slot rules, shared by the creation screen and the management page. It
+ * owns no state of its own: the page holds the list, passes it to `update` with each Message the
+ * editor sent, and keeps what comes back. Everything here is in UTC, with no toggle.
+ */
+
+/** What a rule does: it disables its slots, or carries a note that moves the hunt earlier or later. */
+export const RuleKind = Schema.Literals(['disable', 'earlier', 'later']);
+export type RuleKind = typeof RuleKind.Type;
+
+export const Message = defineMessageUnion({
+  ClickedAddRule: {},
+  ClickedRemoveRule: { index: Schema.Number },
+  ChangedRuleKind: { index: Schema.Number, kind: RuleKind },
+  ChangedRuleFrom: { index: Schema.Number, value: Schema.String },
+  ChangedRuleTo: { index: Schema.Number, value: Schema.String },
+  ChangedRuleNoteTime: { index: Schema.Number, value: Schema.String },
+});
+export type Message = typeof Message.Type;
+
+/** A new rule starts as one disabled slot at 18:00 UTC: something to change. */
+const newRule: SlotRuleInput = { _tag: 'Disable', from: 216, to: 216 };
+
+/** The slot a time input reports, or nothing when it holds no time. Times are to 5 minutes. */
+export const slotOfInput = (value: string): Option.Option<number> =>
+  /^\d{2}:\d{2}$/.test(value)
+    ? Option.some(Math.round(parseTime(value as Time) / SLOT_MINUTES) % SLOTS_PER_DAY)
+    : Option.none();
+
+/** The `HH:MM` of a slot, for a time input. */
+export const inputOfSlot = (slot: number): string => formatTime(slot * SLOT_MINUTES);
+
+export const kindOf = (rule: SlotRuleInput): RuleKind =>
+  rule._tag === 'Disable' ? 'disable' : rule.direction;
+
+const withRule = (
+  rules: ReadonlyArray<SlotRuleInput>,
+  index: number,
+  f: (rule: SlotRuleInput) => SlotRuleInput,
+): ReadonlyArray<SlotRuleInput> => rules.map((rule, at) => (at === index ? f(rule) : rule));
+
+const asKind = (rule: SlotRuleInput, kind: RuleKind): SlotRuleInput =>
+  kind === 'disable'
+    ? { _tag: 'Disable', from: rule.from, to: rule.to }
+    : {
+        _tag: 'Note',
+        from: rule.from,
+        to: rule.to,
+        direction: kind,
+        // A time just after the range, so a note starts out valid.
+        time: rule._tag === 'Note' ? rule.time : (rule.to + 1) % SLOTS_PER_DAY,
+      };
+
+const asSlot = (rule: SlotRuleInput, field: 'from' | 'to' | 'time', slot: number): SlotRuleInput =>
+  field === 'time'
+    ? rule._tag === 'Note'
+      ? { ...rule, time: slot }
+      : rule
+    : { ...rule, [field]: slot };
+
+const setSlot =
+  (field: 'from' | 'to' | 'time') =>
+  (rules: ReadonlyArray<SlotRuleInput>, index: number, value: string) =>
+    Option.match(slotOfInput(value), {
+      onNone: () => rules,
+      onSome: (slot) => withRule(rules, index, (rule) => asSlot(rule, field, slot)),
+    });
+
+/** The list after one Message from the editor. */
+export const update = (
+  rules: ReadonlyArray<SlotRuleInput>,
+  message: Message,
+): ReadonlyArray<SlotRuleInput> =>
+  Message.match<ReadonlyArray<SlotRuleInput>>(message, {
+    ClickedAddRule: () => (rules.length >= MAX_SLOT_RULES ? rules : [...rules, newRule]),
+    ClickedRemoveRule: ({ index }) => rules.filter((_, at) => at !== index),
+    ChangedRuleKind: ({ index, kind }) => withRule(rules, index, (rule) => asKind(rule, kind)),
+    ChangedRuleFrom: ({ index, value }) => setSlot('from')(rules, index, value),
+    ChangedRuleTo: ({ index, value }) => setSlot('to')(rules, index, value),
+    ChangedRuleNoteTime: ({ index, value }) => setSlot('time')(rules, index, value),
+  });
+
+const timeInput = <M>(
+  id: string,
+  label: string,
+  value: number,
+  onChange: (value: string) => M,
+  h: HtmlBuilder<M>,
+): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-1')],
+    [
+      h.label([h.For(id), h.Class('text-sm')], [label]),
+      h.input([
+        h.Id(id),
+        h.Type('time'),
+        h.Step('300'),
+        h.Dir('ltr'),
+        h.Class('border p-2'),
+        h.Value(inputOfSlot(value)),
+        h.OnChange(onChange),
+      ]),
+    ],
+  );
+
+const kindLabel = (kind: RuleKind, t: Messages): string =>
+  kind === 'disable'
+    ? t.slotRuleKindDisable
+    : kind === 'earlier'
+      ? t.slotRuleKindEarlier
+      : t.slotRuleKindLater;
+
+const ruleView = <M>(
+  rule: SlotRuleInput,
+  index: number,
+  idPrefix: string,
+  toMessage: (message: Message) => M,
+  t: Messages,
+  h: HtmlBuilder<M>,
+): Html => {
+  const position = index + 1;
+  const id = (field: string) => `${idPrefix}-${field}-${index}`;
+  return h.keyed('li')(
+    String(index),
+    [h.Class('flex flex-col gap-2 border p-3')],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-2')],
+        [
+          h.p([h.Class('font-semibold')], [t.slotRuleLabel(position)]),
+          h.button(
+            [
+              h.Type('button'),
+              h.AriaLabel(t.removeSlotRule(position)),
+              h.Class('border px-3 py-1'),
+              h.OnClick(toMessage(Message.ClickedRemoveRule({ index }))),
+            ],
+            ['✕'],
+          ),
+        ],
+      ),
+      h.label([h.For(id('kind')), h.Class('sr-only')], [t.slotRuleKindLabel(position)]),
+      h.select(
+        [
+          h.Id(id('kind')),
+          h.Class(fieldStyle),
+          h.OnChange((value) => {
+            const kind = Schema.decodeUnknownOption(RuleKind)(value);
+            return toMessage(
+              Option.match(kind, {
+                onNone: () => Message.ChangedRuleKind({ index, kind: kindOf(rule) }),
+                onSome: (picked) => Message.ChangedRuleKind({ index, kind: picked }),
+              }),
+            );
+          }),
+        ],
+        Array.map(['disable', 'earlier', 'later'] as const, (kind) =>
+          h.keyed('option')(
+            kind,
+            [h.Value(kind), h.Selected(kind === kindOf(rule))],
+            [kindLabel(kind, t)],
+          ),
+        ),
+      ),
+      h.div(
+        [h.Class('flex flex-wrap gap-3')],
+        [
+          timeInput(
+            id('from'),
+            t.slotRuleFrom(position),
+            rule.from,
+            (value) => toMessage(Message.ChangedRuleFrom({ index, value })),
+            h,
+          ),
+          timeInput(
+            id('to'),
+            t.slotRuleTo(position),
+            rule.to,
+            (value) => toMessage(Message.ChangedRuleTo({ index, value })),
+            h,
+          ),
+        ],
+      ),
+      rule._tag === 'Note'
+        ? h.div(
+            [h.Class('flex flex-col gap-1')],
+            [
+              timeInput(
+                id('time'),
+                t.slotRuleNoteTime(position),
+                rule.time,
+                (value) => toMessage(Message.ChangedRuleNoteTime({ index, value })),
+                h,
+              ),
+              h.p([h.Class('text-sm')], [t.slotRuleNoteTimeHint]),
+            ],
+          )
+        : h.empty,
+    ],
+  );
+};
+
+/**
+ * The editor: the list of rules, a button to add one, and the problems of the list as it stands
+ * (the same `validateSlotRules` the server runs). `idPrefix` keeps the field ids of two editors
+ * on one page apart.
+ */
+export const view = <M>(
+  rules: ReadonlyArray<SlotRuleInput>,
+  idPrefix: string,
+  toMessage: (message: Message) => M,
+  t: Messages,
+  h: HtmlBuilder<M>,
+): Html => {
+  const checked = validateSlotRules(rules);
+  return h.div(
+    [h.Class('flex flex-col gap-3')],
+    [
+      h.p([h.Class('text-sm')], [t.slotRulesHint]),
+      Array.isReadonlyArrayNonEmpty(rules)
+        ? h.ul(
+            [h.Class('flex flex-col gap-3')],
+            Array.map(rules, (rule, index) => ruleView(rule, index, idPrefix, toMessage, t, h)),
+          )
+        : h.p([h.Class('text-sm')], [t.noSlotRules]),
+      checked._tag === 'Invalid'
+        ? h.ul(
+            [h.Role('alert'), h.Class('flex flex-col gap-1 border border-red-700 p-3')],
+            Array.map(checked.problems, (problem) => problemView(problem, t, h)),
+          )
+        : h.empty,
+      rules.length >= MAX_SLOT_RULES
+        ? h.p([h.Class('text-sm')], [t.slotRuleLimit(MAX_SLOT_RULES)])
+        : h.button(
+            [
+              h.Type('button'),
+              h.Class('border p-2'),
+              h.OnClick(toMessage(Message.ClickedAddRule())),
+            ],
+            [t.addSlotRule],
+          ),
+    ],
+  );
+};

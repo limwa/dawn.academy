@@ -18,6 +18,7 @@ const option = (overrides: Partial<PairView> = {}): PairView => ({
   },
   counts: { bt1Only: 2, bt2Only: 1, flexible: 0, neither: 1 },
   addsNobody: { bt1: false, bt2: false },
+  notes: { bt1: null, bt2: null },
   groups: {
     bt1Only: [
       { name: 'Ana', level: 'always' },

@@ -20,6 +20,7 @@ import {
   updateRow,
 } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
+import { rulesForRow, SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Array, Clock, Effect, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
@@ -41,6 +42,7 @@ import {
   displayTime,
   enteredTime,
   Form,
+  noteTime,
   formFromStored,
   Submission,
   timeZoneChoices,
@@ -59,6 +61,7 @@ import {
   playerName,
   problemView,
 } from './Shared';
+import * as SlotRulesEditor from './SlotRulesEditor';
 
 // MODEL
 
@@ -102,6 +105,8 @@ const Lookup = defineTaggedUnion({
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
     closed: Schema.Boolean,
+    /** The poll's slot rules, for the lines under the rows of the input screen. */
+    slotRules: Schema.Array(SlotRuleInput),
     search: Schema.String,
     pin: Schema.String,
     step: Step,
@@ -116,6 +121,8 @@ const Page = defineTaggedUnion({
     allianceName: Schema.String,
     roster: Schema.String,
     pin: Schema.String,
+    /** Rules added at creation, in UTC. */
+    slotRules: Schema.Array(SlotRuleInput),
     creation: Creation,
   },
   Poll: { code: Schema.String, lookup: Lookup },
@@ -145,6 +152,7 @@ export const Message = defineMessageUnion({
   UpdatedAllianceName: { value: Schema.String },
   UpdatedRoster: { value: Schema.String },
   UpdatedPin: { value: Schema.String },
+  GotSlotRulesMessage: { message: SlotRulesEditor.Message },
   SubmittedCreatePoll: {},
   SucceededCreatePoll: { code: Schema.String, managementKey: Schema.String },
   RejectedCreatePoll: { problems: Schema.Array(PollInputProblem) },
@@ -154,6 +162,7 @@ export const Message = defineMessageUnion({
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
     closed: Schema.Boolean,
+    slotRules: Schema.Array(SlotRuleInput),
   },
   FailedFetchPoll: { reason: Schema.Literals(['WrongPin', 'NoSuchPoll', 'Unavailable']) },
   LoadedStoredPin: { pin: Schema.Option(Schema.String) },
@@ -204,7 +213,12 @@ export type Message = typeof Message.Type;
 // COMMAND
 
 export const CreatePoll = Command.define('CreatePoll', {
-  args: { allianceName: Schema.String, roster: Schema.String, pin: Schema.String },
+  args: {
+    allianceName: Schema.String,
+    roster: Schema.String,
+    pin: Schema.String,
+    slotRules: Schema.Array(SlotRuleInput),
+  },
   messages: [Message.SucceededCreatePoll, Message.RejectedCreatePoll, Message.FailedCreatePoll],
   execute: (payload) =>
     Effect.gen(function* () {
@@ -296,10 +310,15 @@ export const FetchPoll = Command.define('FetchPoll', {
   execute: ({ code, pin }) =>
     Effect.gen(function* () {
       const client = yield* playerClient(pin);
-      const { allianceName, roster, responseCount, closed } = yield* client.player.getPoll({
-        params: { code },
+      const { allianceName, roster, responseCount, closed, slotRules } =
+        yield* client.player.getPoll({ params: { code } });
+      return Message.SucceededFetchPoll({
+        allianceName,
+        roster,
+        responseCount,
+        closed,
+        slotRules,
       });
-      return Message.SucceededFetchPoll({ allianceName, roster, responseCount, closed });
     }).pipe(
       Effect.catchTag('WrongPin', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'WrongPin' })),
@@ -392,6 +411,7 @@ const pageForUrl = (
           allianceName: '',
           roster: '',
           pin: '',
+          slotRules: [],
           creation: Creation.Editing(),
         }),
       },
@@ -550,6 +570,7 @@ const succeededFetchPoll = (
     roster: ReadonlyArray<RosterEntry>;
     responseCount: number;
     closed: boolean;
+    slotRules: ReadonlyArray<SlotRuleInput>;
   },
 ): Update.Return<Model, Message> =>
   onLookup(model, (code, lookup) =>
@@ -569,6 +590,7 @@ const succeededFetchPoll = (
             roster: () => poll.roster,
             responseCount: () => poll.responseCount,
             closed: () => poll.closed,
+            slotRules: () => poll.slotRules,
           }),
         ),
       }),
@@ -682,6 +704,7 @@ const freshLookup = (
     roster: ReadonlyArray<RosterEntry>;
     responseCount: number;
     closed: boolean;
+    slotRules: ReadonlyArray<SlotRuleInput>;
   },
 ): Lookup =>
   Lookup.Found({
@@ -705,6 +728,7 @@ const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
                 allianceName: home.allianceName,
                 roster: home.roster,
                 pin: home.pin,
+                slotRules: home.slotRules,
               }),
             ],
           };
@@ -725,6 +749,11 @@ export const update = (model: Model, message: Message) =>
     UpdatedPin: ({ value }) => ({
       model: onHome(model, (home) => modifyFields(home, { pin: () => value })),
     }),
+    GotSlotRulesMessage: ({ message: editorMessage }) => ({
+      model: onHome(model, (home) =>
+        modifyFields(home, { slotRules: (rules) => SlotRulesEditor.update(rules, editorMessage) }),
+      ),
+    }),
     SubmittedCreatePoll: () => submitCreatePoll(model),
     SucceededCreatePoll: ({ code, managementKey }) => ({
       model: setCreation(model, Creation.Created({ code, managementKey })),
@@ -733,8 +762,8 @@ export const update = (model: Model, message: Message) =>
       model: setCreation(model, Creation.Rejected({ problems })),
     }),
     FailedCreatePoll: () => ({ model: setCreation(model, Creation.Failed()) }),
-    SucceededFetchPoll: ({ allianceName, roster, responseCount, closed }) =>
-      succeededFetchPoll(model, { allianceName, roster, responseCount, closed }),
+    SucceededFetchPoll: ({ allianceName, roster, responseCount, closed, slotRules }) =>
+      succeededFetchPoll(model, { allianceName, roster, responseCount, closed, slotRules }),
     FailedFetchPoll: ({ reason }) => failedFetchPoll(model, reason),
     LoadedStoredPin: ({ pin }) => loadedStoredPin(model, pin),
     UpdatedPinAttempt: ({ value }) =>
@@ -966,9 +995,15 @@ export const update = (model: Model, message: Message) =>
             model: modifyFields(model, {
               page: () => Page.Manage({ ...page, manage: manageUpdate.model }),
             }),
-            commands: Command.mapMessages(manageUpdate.commands, (lifted) =>
-              Message.GotManageMessage({ message: lifted }),
-            ),
+            commands: [
+              ...Command.mapMessages(manageUpdate.commands, (lifted) =>
+                Message.GotManageMessage({ message: lifted }),
+              ),
+              // Saved rules change what is selected, so the results are read again.
+              ...(manageMessage._tag === 'SucceededSaveRules'
+                ? [FetchResults({ code: page.code, key: page.key })]
+                : []),
+            ],
           };
         },
         NotFound: () => ({ model }),
@@ -1072,6 +1107,14 @@ const formView = (home: Page & { _tag: 'Home' }, t: Messages, h: HtmlBuilder<Mes
             h.Value(home.pin),
             h.OnInput((value) => Message.UpdatedPin({ value })),
           ]),
+          h.h2([h.Class('mt-2 text-xl font-semibold')], [t.slotRulesHeading]),
+          SlotRulesEditor.view(
+            home.slotRules,
+            'create-rule',
+            (message) => Message.GotSlotRulesMessage({ message }),
+            t,
+            h,
+          ),
           h.button([h.Type('submit'), h.Class(buttonStyle)], [t.createPollButton]),
         ],
       ),
@@ -1239,6 +1282,7 @@ const rowView = (
   row: Form['rows'][number],
   index: number,
   short: boolean,
+  slotRules: ReadonlyArray<SlotRuleInput>,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1289,6 +1333,19 @@ const rowView = (
       ),
       pastMidnight ? h.p([h.Class('text-sm')], [t.runsPastMidnight]) : h.empty,
       short ? h.p([h.Class('border-s-4 border-red-600 ps-2 text-sm')], [t.tooShort]) : h.empty,
+      ...Array.map(rulesForRow(row, form.timeZone, new Date(form.now), slotRules), (ruling) =>
+        h.keyed('p')(
+          String(ruling.rule),
+          [h.Role('note'), h.Class('border-s-4 border-amber-400 ps-2 text-sm')],
+          [
+            ruling._tag === 'Disabled'
+              ? t.slotDisabledLine
+              : (ruling.direction === 'earlier' ? t.noteEarlier : t.noteLater)(
+                  noteTime(form, ruling.time),
+                ),
+          ],
+        ),
+      ),
     ],
   );
 };
@@ -1405,6 +1462,7 @@ const zoneHeader = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html =>
 const respondingView = (
   entry: RosterEntry,
   form: Form,
+  slotRules: ReadonlyArray<SlotRuleInput>,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1438,7 +1496,7 @@ const respondingView = (
         ? h.ul(
             [h.Class('flex flex-col gap-3')],
             Array.map(form.rows, (row, index) =>
-              rowView(form, row, index, short.includes(index), t, h),
+              rowView(form, row, index, short.includes(index), slotRules, t, h),
             ),
           )
         : h.p([h.Class('text-sm')], [t.noRowsYet]),
@@ -1510,7 +1568,7 @@ const foundView = (found: Found, t: Messages, h: HtmlBuilder<Message>): Html =>
         ],
       ),
     Warning: ({ entry }) => warningView(entry, t, h),
-    Responding: ({ entry, form }) => respondingView(entry, form, t, h),
+    Responding: ({ entry, form }) => respondingView(entry, form, found.slotRules, t, h),
   });
 
 const lookupView = (lookup: Lookup, t: Messages, h: HtmlBuilder<Message>): Html =>

@@ -5,6 +5,7 @@ import {
   answeredBefore,
   disabledSlots,
   localMinutesOf,
+  matchStoredRules,
   MAX_SLOT_RULES,
   resolveSlotRules,
   rulesForRow,
@@ -169,7 +170,10 @@ describe('disabledSlots', () => {
   });
 
   it('does not let a note rule re-enable what a disabling rule listed after it covers', () => {
-    const slots = disabledSlots([note('10:00', '11:00', 'later', '12:00'), disable('10:30', '10:35')]);
+    const slots = disabledSlots([
+      note('10:00', '11:00', 'later', '12:00'),
+      disable('10:30', '10:35'),
+    ]);
     expect([...slots].toSorted((a, b) => a - b)).toEqual([at('10:30'), at('10:35')]);
   });
 });
@@ -213,11 +217,7 @@ describe('stampRules', () => {
 
   it('stamps a duplicate of a stored rule as new, since each stored rule is kept once', () => {
     const before = [stamped(disable('02:00', '03:00'), t0)];
-    const after = stampRules(
-      before,
-      [disable('02:00', '03:00'), disable('02:00', '03:00')],
-      t1,
-    );
+    const after = stampRules(before, [disable('02:00', '03:00'), disable('02:00', '03:00')], t1);
     expect(after.map((rule) => rule.addedAt)).toEqual([t0, t1]);
   });
 });
@@ -338,5 +338,19 @@ describe('rulesForRow with two disabling rules', () => {
         disable('19:00', '19:30'),
       ]),
     ).toEqual([{ _tag: 'Disabled', rule: 0 }]);
+  });
+});
+
+describe('matchStoredRules', () => {
+  it('points each unchanged rule at the stored one, and new or changed rules at nothing', () => {
+    const stored = [disable('02:00', '03:00'), note('18:00', '19:00', 'later', '19:30')];
+    expect(
+      matchStoredRules(stored, [
+        note('18:00', '19:00', 'later', '19:30'),
+        note('18:00', '19:00', 'earlier', '19:30'),
+        disable('02:00', '03:00'),
+        disable('02:00', '03:00'),
+      ]),
+    ).toEqual([1, undefined, 0, undefined]);
   });
 });

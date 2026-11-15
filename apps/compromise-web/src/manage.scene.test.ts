@@ -55,6 +55,9 @@ const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Mo
           closed: false,
           roster,
           responseCount: 1,
+          savedRules: [],
+          rules: [],
+          rulesStatus: { _tag: 'Idle' },
           settings: { allianceName: 'Dawn', pin: '1234', status: { _tag: 'Idle' } },
           newName: { value: '', status: { _tag: 'Idle' } },
           renaming: Option.none(),
@@ -140,6 +143,7 @@ describe('settings', () => {
       Command.resolve(
         FetchManagedPoll,
         ManageMessage.LoadedPoll({
+          slotRules: [],
           allianceName: 'Dusk',
           pin: '987654',
           closed: false,

@@ -36,6 +36,9 @@ export const problemView = <M>(problem: PollInputProblem, t: Messages, h: HtmlBu
       TooManyNames: ({ count, max }) => h.li([], [t.tooManyNames(count, max)]),
       NameTooLong: ({ name, max }) => h.li([], [t.nameTooLong(max), nameList([name], h)]),
       InvalidPin: ({ min, max }) => h.li([], [t.invalidPin(min, max)]),
+      TooManySlotRules: ({ count, max }) => h.li([], [t.tooManySlotRules(count, max)]),
+      InvalidSlotRule: ({ position }) => h.li([], [t.invalidSlotRule(position + 1)]),
+      NoteTimeInsideRange: ({ position }) => h.li([], [t.noteTimeInsideRange(position + 1)]),
     }),
   );
 
