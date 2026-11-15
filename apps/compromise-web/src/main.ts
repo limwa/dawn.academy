@@ -1598,6 +1598,7 @@ const closedView = (found: Found, language: Language, t: Messages, h: HtmlBuilde
   h.div(
     [h.Class('flex flex-col gap-3')],
     [
+      h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
       h.p([h.Role('status'), h.Class('border border-amber-700 p-3')], [t.pollClosedNotice]),
       resultsView(found.results, language, t, h, {
         selectOption: (index) => Message.ClickedResultsOption({ index }),

@@ -275,11 +275,7 @@ export const makePlayerHandlers = (store: PollStore) =>
           if (found === null) return yield* Effect.fail(new PollNotFound({ code: params.code }));
           if (found === 'Open') return yield* Effect.fail(new PollStillOpen({ code: params.code }));
           const now = yield* Clock.currentTimeMillis;
-          return {
-            allianceName: found.allianceName,
-            // Slot rules are not stored yet: no slot is disabled.
-            ...forPlayers(computeResults({ ...found, disabled: new Set(), now: new Date(now) })),
-          };
+          return { allianceName: found.allianceName, ...forPlayers(resultsOf(found, now)) };
         }),
       )
       .handle('submitResponse', ({ params, payload }) =>
@@ -305,6 +301,15 @@ export const makePlayerHandlers = (store: PollStore) =>
         }),
       ),
   );
+
+/**
+ * The results of a poll as of `now` (milliseconds since the epoch). The poll creator's results and
+ * the players' come from here, so that a rule that changes what is selected, such as a disabled
+ * slot, changes both and the two never disagree.
+ */
+const resultsOf = (source: ResultsSource, now: number) =>
+  // Slot rules are not stored yet: no slot is disabled.
+  computeResults({ ...source, disabled: new Set(), now: new Date(now) });
 
 const notFound = (code: string) => Effect.fail(new PollNotFound({ code }));
 const noSuchName = (entryId: string) => Effect.fail(new NoSuchName({ entryId }));
@@ -413,11 +418,7 @@ export const makeManagementHandlers = (store: PollStore) => {
           const found = yield* store.getResultsInput(params.code);
           if (found === null) return yield* notFound(params.code);
           const now = yield* Clock.currentTimeMillis;
-          return {
-            allianceName: found.allianceName,
-            // Slot rules are not stored yet: no slot is disabled.
-            ...computeResults({ ...found, disabled: new Set(), now: new Date(now) }),
-          };
+          return { allianceName: found.allianceName, ...resultsOf(found, now) };
         }),
       ),
   );

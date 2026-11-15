@@ -149,6 +149,25 @@ describe('results for players, on a closed poll', () => {
     }
   });
 
+  test('are the poll creator’s results without the names, so the two screens agree', async () => {
+    const { results, pin, key, call, code, setClosed } = await setup();
+    await setClosed(true);
+    const asPlayer = (await (await results(pin)).json()) as { selection: { options: object[] } };
+    const asCreator = (await (
+      await call('GET', `/api/polls/${code}/manage/results`, key)
+    ).json()) as { selection: { options: Array<{ groups?: unknown }> } };
+    // The same pairs, in the same order, with the same numbers.
+    const stripped = {
+      ...asCreator,
+      selection: {
+        ...asCreator.selection,
+        options: asCreator.selection.options.map(({ groups: _groups, ...summary }) => summary),
+      },
+    };
+    expect(asCreator.selection.options.length).toBeGreaterThan(0);
+    expect(asPlayer).toEqual(stripped);
+  });
+
   test('name those who have not responded', async () => {
     const { results, pin, setClosed } = await setup();
     await setClosed(true);
