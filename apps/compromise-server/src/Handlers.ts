@@ -4,13 +4,19 @@ import {
   managementKeyHeader,
   pinHeader,
   PlayerGate,
+  InvalidTimeZone,
+  NoSuchName,
   PollNotFound,
+  type ResponseBody,
   type RosterEntry,
   WrongPin,
 } from '@dawn.academy/compromise/Api';
+import { normalise } from '@dawn.academy/compromise/Availability';
 import { generateManagementKey, hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import { claimFreshPollCode } from '@dawn.academy/compromise/PollCode';
 import { validatePollInput } from '@dawn.academy/compromise/PollInput';
+import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as HttpApiBuilder from 'effect/http-api/HttpApiBuilder';
 import * as HttpRouter from 'effect/http/HttpRouter';
@@ -57,6 +63,15 @@ export const decideAccess = (
     ? 'granted'
     : 'refused';
 
+/** A response as a player sees it: the times it was stored at never leave the poll. */
+export type StoredResponse = ResponseBody;
+
+export type ResponseLookup =
+  | { readonly _tag: 'NoSuchPoll' }
+  | { readonly _tag: 'NoSuchName' }
+  /** `response` is null while the name has not responded. */
+  | { readonly _tag: 'Found'; readonly response: StoredResponse | null };
+
 /** Where polls live. In production, one Durable Object per code. */
 export interface PollStore {
   /** Resolves to false, storing nothing, when the code is already in use. */
@@ -72,6 +87,17 @@ export interface PollStore {
   ) => Effect.Effect<AccessDecision>;
   /** Resolves to null when nobody created a poll under this code. Callers have passed the gate. */
   readonly get: (code: string) => Effect.Effect<StoredPoll | null>;
+  readonly getResponse: (code: string, entryId: string) => Effect.Effect<ResponseLookup>;
+  /**
+   * Stores the response of one roster entry. The first one sets the first-submitted time; every
+   * one sets the last-changed time, both to `now` (milliseconds since the epoch).
+   */
+  readonly putResponse: (
+    code: string,
+    entryId: string,
+    response: StoredResponse,
+    now: number,
+  ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Saved'>;
 }
 
 /**
@@ -128,17 +154,51 @@ export const makePollHandlers = (store: PollStore) =>
 /** Behind the PIN gate: see `PlayerGate`. A new player endpoint's handler goes here. */
 export const makePlayerHandlers = (store: PollStore) =>
   HttpApiBuilder.group(CompromiseApi, 'player', (group) =>
-    group.handle('getPoll', ({ params }) =>
-      store
-        .get(params.code)
-        .pipe(
-          Effect.flatMap((found) =>
-            found === null
-              ? Effect.fail(new PollNotFound({ code: params.code }))
-              : Effect.succeed(found),
+    group
+      .handle('getPoll', ({ params }) =>
+        store
+          .get(params.code)
+          .pipe(
+            Effect.flatMap((found) =>
+              found === null
+                ? Effect.fail(new PollNotFound({ code: params.code }))
+                : Effect.succeed(found),
+            ),
           ),
-        ),
-    ),
+      )
+      .handle('getResponse', ({ params }) =>
+        Effect.gen(function* () {
+          const found = yield* store.getResponse(params.code, params.entryId);
+          if (found._tag === 'NoSuchPoll') {
+            return yield* Effect.fail(new PollNotFound({ code: params.code }));
+          }
+          if (found._tag === 'NoSuchName') {
+            return yield* Effect.fail(new NoSuchName({ entryId: params.entryId }));
+          }
+          return { response: found.response };
+        }),
+      )
+      .handle('submitResponse', ({ params, payload }) =>
+        Effect.gen(function* () {
+          if (!isTimeZone(payload.timeZone)) {
+            return yield* Effect.fail(new InvalidTimeZone({ timeZone: payload.timeZone }));
+          }
+          const now = yield* Clock.currentTimeMillis;
+          const result = yield* store.putResponse(
+            params.code,
+            params.entryId,
+            { rows: normalise(payload.rows), timeZone: payload.timeZone },
+            now,
+          );
+          if (result === 'NoSuchPoll') {
+            return yield* Effect.fail(new PollNotFound({ code: params.code }));
+          }
+          if (result === 'NoSuchName') {
+            return yield* Effect.fail(new NoSuchName({ entryId: params.entryId }));
+          }
+          return { saved: true } as const;
+        }),
+      ),
   );
 
 /**

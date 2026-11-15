@@ -193,3 +193,29 @@ export const describeCoverage = (rows: ReadonlyArray<Row>): ReadonlyArray<StartR
       level: levels[value] as Level,
     }),
   );
+
+/**
+ * A stretch to offer when the player adds one: two hours of Always from 18:00, or, when that
+ * evening is taken, two hours in the middle of the largest gap. Null when no time is free.
+ */
+export const suggestRow = (rows: ReadonlyArray<Row>): Row | null => {
+  const cells = cellsOf(rows);
+  const length = (2 * 60) / SLOT_MINUTES;
+  const start = (18 * 60) / SLOT_MINUTES;
+  if (cells[start] === 0 && cells[start + length - 1] === 0) {
+    return { from: '18:00', to: '20:00', level: 'always' };
+  }
+  const gaps = circularRuns(cells.map((cell) => (cell === 0 ? 1 : 0)));
+  const largest = gaps.reduce<Run | undefined>(
+    (best, gap) => (best === undefined || gap.length > best.length ? gap : best),
+    undefined,
+  );
+  if (largest === undefined) return null;
+  const fitting = Math.min(length, largest.length);
+  const from = (largest.start + Math.max(0, (largest.length - fitting) >> 1)) % SLOTS_PER_DAY;
+  return {
+    from: formatTime(from * SLOT_MINUTES),
+    to: formatTime((from + fitting) * SLOT_MINUTES),
+    level: 'always',
+  };
+};

@@ -144,7 +144,7 @@ describe('creating a poll', () => {
 
 const found = Message.SucceededFetchPoll({
   allianceName: 'Dawn',
-  roster: [{ id: 'a', name: 'Ana' }],
+  roster: [{ id: 'a', name: 'Ana', responded: false }],
   responseCount: 0,
 });
 

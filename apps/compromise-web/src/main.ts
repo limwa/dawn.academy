@@ -1,6 +1,20 @@
-import { CompromiseApi, pinHeader, RosterEntry } from '@dawn.academy/compromise/Api';
+import { CompromiseApi, pinHeader, ResponseBody, RosterEntry } from '@dawn.academy/compromise/Api';
+import {
+  addRow,
+  describeCoverage,
+  type Level,
+  Level as LevelSchema,
+  MAX_ROWS,
+  removeRow,
+  Rows,
+  slotAvailability,
+  suggestRow,
+  tooShortRows,
+  updateRow,
+} from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
-import { Array, Effect, Match, Option, Schema } from 'effect';
+import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
+import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -12,6 +26,19 @@ import { defineTaggedUnion } from 'foldkit/schema';
 import { modifyFields } from 'foldkit/struct';
 
 import { Language, catalogues, directionOf, fallbackLanguage, type Messages } from './Catalogue';
+import {
+  blankForm,
+  changedFrom,
+  deviceTimeZone,
+  displayMinutes,
+  displayTime,
+  enteredTime,
+  Form,
+  formFromStored,
+  Submission,
+  timeZoneChoices,
+  zoneLabel,
+} from './Form';
 import { forgetPin, readPin, savePin } from './PinStore';
 import { AppRoute, homeRouter, manageRouter, pollRouter, urlToAppRoute } from './route';
 
@@ -25,6 +52,18 @@ const Creation = defineTaggedUnion({
   Failed: {},
 });
 type Creation = typeof Creation.Type;
+
+/** What the player is doing on a found poll. */
+const Step = defineTaggedUnion({
+  /** Choosing a name. `saved` is true right after a response was saved. */
+  Picking: { saved: Schema.Boolean },
+  LoadingResponse: { entry: RosterEntry },
+  LoadFailed: { entry: RosterEntry },
+  /** The name already has a response: pick another name, or edit it. */
+  Warning: { entry: RosterEntry, form: Form },
+  Responding: { entry: RosterEntry, form: Form },
+});
+type Step = typeof Step.Type;
 
 /** What the PIN prompt says above the field. */
 const PinNotice = Schema.Literals(['None', 'Wrong', 'Changed']);
@@ -46,6 +85,7 @@ const Lookup = defineTaggedUnion({
     responseCount: Schema.Number,
     search: Schema.String,
     pin: Schema.String,
+    step: Step,
   },
   NoSuchPoll: {},
   Unavailable: {},
@@ -96,6 +136,27 @@ export const Message = defineMessageUnion({
   CompletedSavePin: {},
   CompletedForgetPin: {},
   UpdatedSearch: { value: Schema.String },
+  ClickedName: { id: Schema.String },
+  SucceededLoadResponse: {
+    entryId: Schema.String,
+    response: Schema.Option(ResponseBody),
+    deviceTimeZone: Schema.String,
+    now: Schema.Number,
+  },
+  FailedLoadResponse: { entryId: Schema.String },
+  ClickedPickAnotherName: {},
+  ClickedEditExistingResponse: {},
+  ClickedAddRow: {},
+  ChangedRowFrom: { index: Schema.Number, value: Schema.String },
+  ChangedRowTo: { index: Schema.Number, value: Schema.String },
+  ChangedRowLevel: { index: Schema.Number, level: LevelSchema },
+  ClickedRemoveRow: { index: Schema.Number },
+  ClickedToggleUtc: {},
+  ChangedTimeZone: { value: Schema.String },
+  ClickedConfirmTimeZone: {},
+  SubmittedResponse: {},
+  SucceededSubmitResponse: {},
+  FailedSubmitResponse: {},
   ClickedLink: { request: Navigation.UrlRequest },
   ChangedUrl: { url: FoldkitUrl.Url },
   CompletedPushUrl: {},
@@ -172,6 +233,50 @@ export const FetchPoll = Command.define('FetchPoll', {
         Effect.succeed(Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
       ),
       Effect.catchCause(() => Effect.succeed(Message.FailedFetchPoll({ reason: 'Unavailable' }))),
+      Effect.provide(Http.layer),
+    ),
+});
+
+export const LoadResponse = Command.define('LoadResponse', {
+  args: { code: Schema.String, pin: Schema.String, entryId: Schema.String },
+  messages: [Message.SucceededLoadResponse, Message.FailedLoadResponse],
+  execute: ({ code, pin, entryId }) =>
+    Effect.gen(function* () {
+      const client = yield* playerClient(pin);
+      const { response } = yield* client.player.getResponse({ params: { code, entryId } });
+      const now = yield* Clock.currentTimeMillis;
+      return Message.SucceededLoadResponse({
+        entryId,
+        response: Option.fromNullishOr(response),
+        // Read here, not in `update`: the device is not part of the model until asked.
+        deviceTimeZone: deviceTimeZone(),
+        now,
+      });
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedLoadResponse({ entryId }))),
+      Effect.provide(Http.layer),
+    ),
+});
+
+export const SubmitResponse = Command.define('SubmitResponse', {
+  args: {
+    code: Schema.String,
+    pin: Schema.String,
+    entryId: Schema.String,
+    rows: Rows,
+    timeZone: Schema.String,
+  },
+  messages: [Message.SucceededSubmitResponse, Message.FailedSubmitResponse],
+  execute: ({ code, pin, entryId, rows, timeZone }) =>
+    Effect.gen(function* () {
+      const client = yield* playerClient(pin);
+      yield* client.player.submitResponse({
+        params: { code, entryId },
+        payload: { rows, timeZone },
+      });
+      return Message.SucceededSubmitResponse();
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedSubmitResponse())),
       Effect.provide(Http.layer),
     ),
 });
@@ -326,11 +431,20 @@ const succeededFetchPoll = (
       CheckingStoredPin: () => ({ model }),
       AskingPin: () => ({ model }),
       Opening: ({ pin, remembered }) => ({
-        model: setLookup(model, Lookup.Found({ ...poll, search: '', pin })),
-        // A PIN is remembered only once the poll has accepted it.
+        model: setLookup(model, freshLookup(pin, poll)),
         commands: remembered ? [] : [SavePin({ code, pin })],
       }),
-      Found: () => ({ model }),
+      // A refresh keeps what the player is typing and doing.
+      Found: (found) => ({
+        model: setLookup(
+          model,
+          modifyFields(found, {
+            allianceName: () => poll.allianceName,
+            roster: () => poll.roster,
+            responseCount: () => poll.responseCount,
+          }),
+        ),
+      }),
       NoSuchPoll: () => ({ model }),
       Unavailable: () => ({ model }),
     }),
@@ -364,6 +478,86 @@ const failedFetchPoll = (
 const setCreation = (model: Model, creation: Creation): Model =>
   onHome(model, (home) => modifyFields(home, { creation: () => creation }));
 
+type Found = Lookup & { _tag: 'Found' };
+
+/** Runs `f` on the found poll the player is looking at, or leaves the model alone. */
+const withFound = (
+  model: Model,
+  f: (code: string, found: Found) => Update.Return<Model, Message>,
+): Update.Return<Model, Message> =>
+  Page.match<Update.Return<Model, Message>>(model.page, {
+    Home: () => ({ model }),
+    Poll: (poll) =>
+      Lookup.match<Update.Return<Model, Message>>(poll.lookup, {
+        CheckingStoredPin: () => ({ model }),
+        AskingPin: () => ({ model }),
+        Opening: () => ({ model }),
+        Found: (found) => f(poll.code, found),
+        NoSuchPoll: () => ({ model }),
+        Unavailable: () => ({ model }),
+      }),
+    Manage: () => ({ model }),
+    NotFound: () => ({ model }),
+  });
+
+const setStep = (model: Model, step: Step): Model =>
+  onFound(model, (found) => modifyFields(found, { step: () => step }));
+
+/** Changes the form of the response being filled in, if the player is filling one in. */
+const onResponding = (model: Model, f: (form: Form) => Form): Model =>
+  onFound(model, (found) =>
+    Step.match(found.step, {
+      Picking: () => found,
+      LoadingResponse: () => found,
+      LoadFailed: () => found,
+      Warning: () => found,
+      Responding: ({ entry, form }) =>
+        modifyFields(found, { step: () => Step.Responding({ entry, form: f(form) }) }),
+    }),
+  );
+
+/** An edit takes back any "not confirmed" or "could not save" note. */
+const edited = (form: Form, changes: { rows?: Form['rows'] }): Form => ({
+  ...form,
+  ...changes,
+  submission: Submission.Idle(),
+});
+
+const editRow = (
+  model: Model,
+  index: number,
+  change: (row: Form['rows'][number]) => Form['rows'][number],
+): Model =>
+  onResponding(model, (form) => {
+    const row = form.rows[index];
+    return row === undefined
+      ? form
+      : edited(form, { rows: updateRow(form.rows, index, change(row)) });
+  });
+
+const editTime = (model: Model, index: number, value: string, field: 'from' | 'to'): Model =>
+  onResponding(model, (form) =>
+    Option.match(enteredTime(form, value), {
+      onNone: () => form,
+      onSome: (time) => {
+        const row = form.rows[index];
+        return row === undefined
+          ? form
+          : edited(form, { rows: updateRow(form.rows, index, { ...row, [field]: time }) });
+      },
+    }),
+  );
+
+const freshLookup = (
+  pin: string,
+  poll: { allianceName: string; roster: ReadonlyArray<RosterEntry>; responseCount: number },
+): Lookup =>
+  Lookup.Found({
+    ...poll,
+    pin,
+    search: '',
+    step: Step.Picking({ saved: false }),
+  });
 const submitCreatePoll = (model: Model): Update.Return<Model, Message> =>
   Page.match<Update.Return<Model, Message>>(model.page, {
     Home: (home) => {
@@ -429,6 +623,158 @@ export const update = (model: Model, message: Message) =>
     CompletedForgetPin: () => ({ model }),
     UpdatedSearch: ({ value }) => ({
       model: onFound(model, (found) => modifyFields(found, { search: () => value })),
+    }),
+    ClickedName: ({ id }) =>
+      withFound(model, (code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => {
+            const entry = Array.findFirst(found.roster, (candidate) => candidate.id === id);
+            return Option.match(entry, {
+              onNone: () => ({ model }),
+              onSome: (picked) => ({
+                model: setStep(model, Step.LoadingResponse({ entry: picked })),
+                commands: [LoadResponse({ code, pin: found.pin, entryId: picked.id })],
+              }),
+            });
+          },
+          LoadingResponse: () => ({ model }),
+          LoadFailed: () => ({ model }),
+          Warning: () => ({ model }),
+          Responding: () => ({ model }),
+        }),
+      ),
+    SucceededLoadResponse: ({ entryId, response, deviceTimeZone: zone, now }) =>
+      withFound(model, (_code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          LoadingResponse: ({ entry }) =>
+            entry.id !== entryId
+              ? { model }
+              : {
+                  model: setStep(
+                    model,
+                    Option.match(response, {
+                      onNone: () => Step.Responding({ entry, form: blankForm(zone, now) }),
+                      onSome: (stored) =>
+                        Step.Warning({ entry, form: formFromStored(stored, zone, now) }),
+                    }),
+                  ),
+                },
+          LoadFailed: () => ({ model }),
+          Warning: () => ({ model }),
+          Responding: () => ({ model }),
+        }),
+      ),
+    FailedLoadResponse: ({ entryId }) =>
+      withFound(model, (_code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          LoadingResponse: ({ entry }) =>
+            entry.id === entryId
+              ? { model: setStep(model, Step.LoadFailed({ entry })) }
+              : { model },
+          LoadFailed: () => ({ model }),
+          Warning: () => ({ model }),
+          Responding: () => ({ model }),
+        }),
+      ),
+    ClickedPickAnotherName: () => ({ model: setStep(model, Step.Picking({ saved: false })) }),
+    ClickedEditExistingResponse: () =>
+      withFound(model, (_code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          LoadingResponse: () => ({ model }),
+          LoadFailed: () => ({ model }),
+          Warning: ({ entry, form }) => ({
+            model: setStep(model, Step.Responding({ entry, form })),
+          }),
+          Responding: () => ({ model }),
+        }),
+      ),
+    ClickedAddRow: () => ({
+      model: onResponding(model, (form) => {
+        const row = suggestRow(form.rows);
+        return row === null || form.rows.length >= MAX_ROWS
+          ? form
+          : edited(form, { rows: addRow(form.rows, row) });
+      }),
+    }),
+    ChangedRowFrom: ({ index, value }) => ({ model: editTime(model, index, value, 'from') }),
+    ChangedRowTo: ({ index, value }) => ({ model: editTime(model, index, value, 'to') }),
+    ChangedRowLevel: ({ index, level }) => ({
+      model: editRow(model, index, (row) => ({ ...row, level })),
+    }),
+    ClickedRemoveRow: ({ index }) => ({
+      model: onResponding(model, (form) => edited(form, { rows: removeRow(form.rows, index) })),
+    }),
+    ClickedToggleUtc: () => ({
+      model: onResponding(model, (form) => modifyFields(form, { showUtc: (shown) => !shown })),
+    }),
+    ChangedTimeZone: ({ value }) => ({
+      model: onResponding(model, (form) =>
+        value === form.timeZone || !isTimeZone(value)
+          ? form
+          : { ...form, timeZone: value, confirmed: false, submission: Submission.Idle() },
+      ),
+    }),
+    ClickedConfirmTimeZone: () => ({
+      model: onResponding(model, (form) => ({
+        ...form,
+        confirmed: !form.confirmed,
+        submission: Submission.Idle(),
+      })),
+    }),
+    SubmittedResponse: () =>
+      withFound(model, (code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          LoadingResponse: () => ({ model }),
+          LoadFailed: () => ({ model }),
+          Warning: () => ({ model }),
+          Responding: ({ entry, form }) => {
+            if (form.submission._tag === 'Submitting') return { model };
+            if (!form.confirmed) {
+              return {
+                model: onResponding(model, (current) => ({
+                  ...current,
+                  submission: Submission.Unconfirmed(),
+                })),
+              };
+            }
+            return {
+              model: onResponding(model, (current) => ({
+                ...current,
+                submission: Submission.Submitting(),
+              })),
+              commands: [
+                SubmitResponse({
+                  code,
+                  pin: found.pin,
+                  entryId: entry.id,
+                  rows: form.rows,
+                  timeZone: form.timeZone,
+                }),
+              ],
+            };
+          },
+        }),
+      ),
+    SucceededSubmitResponse: () =>
+      withFound(model, (code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          LoadingResponse: () => ({ model }),
+          LoadFailed: () => ({ model }),
+          Warning: () => ({ model }),
+          // The roster is fetched again so that the name shows as responded and the count moves.
+          Responding: () => ({
+            model: setStep(model, Step.Picking({ saved: true })),
+            commands: [FetchPoll({ code, pin: found.pin })],
+          }),
+        }),
+      ),
+    FailedSubmitResponse: () => ({
+      model: onResponding(model, (form) => ({ ...form, submission: Submission.Failed() })),
     }),
     ClickedLink: ({ request }) =>
       Navigation.UrlRequest.match(request, {
@@ -577,7 +923,8 @@ const formView = (home: Page & { _tag: 'Home' }, t: Messages, h: HtmlBuilder<Mes
   );
 
 const rosterPickerView = (
-  found: Lookup & { _tag: 'Found' },
+  found: Found,
+  saved: boolean,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -587,6 +934,9 @@ const rosterPickerView = (
     [h.Class('flex flex-col gap-3')],
     [
       h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
+      saved
+        ? h.p([h.Role('status'), h.Class('border border-green-700 p-3')], [t.savedNotice])
+        : h.empty,
       h.p([], [t.rosterSize(found.roster.length)]),
       h.p([], [t.responded(found.responseCount)]),
       h.label([h.For('search')], [t.searchLabel]),
@@ -602,8 +952,26 @@ const rosterPickerView = (
       Array.isReadonlyArrayNonEmpty(matching)
         ? h.ul(
             [h.Class('flex flex-col')],
-            Array.map(matching, ({ id, name }) =>
-              h.keyed('li')(id, [h.Class('border-b py-2')], [playerName(name, h)]),
+            Array.map(matching, ({ id, name, responded }) =>
+              h.keyed('li')(
+                id,
+                [h.Class('border-b')],
+                [
+                  h.button(
+                    [
+                      h.Type('button'),
+                      h.Class('flex w-full items-center justify-between gap-2 py-2 text-start'),
+                      h.OnClick(Message.ClickedName({ id })),
+                    ],
+                    [
+                      playerName(name, h),
+                      responded
+                        ? h.span([h.Class('text-sm text-green-700')], [t.respondedMark])
+                        : h.empty,
+                    ],
+                  ),
+                ],
+              ),
             ),
           )
         : h.p([], [t.noNamesMatch]),
@@ -642,13 +1010,348 @@ const pinPromptView = (
       h.button([h.Type('submit'), h.Class(buttonStyle)], [t.openPollButton]),
     ],
   );
+// RESPONDING
+
+/**
+ * A time input. Every time on the screen goes through this one function, so a custom picker
+ * can replace the native input without touching the rest. Native inputs may not honour the
+ * 5-minute step or the 24-hour clock on every phone: spec section 10 leaves that open.
+ */
+const timeField = (
+  id: string,
+  label: string,
+  visibleLabel: string,
+  value: string,
+  onChange: (value: string) => Message,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-1')],
+    [
+      h.label([h.For(id), h.Class('text-sm')], [visibleLabel]),
+      h.input([
+        h.Id(id),
+        h.Type('time'),
+        h.Step('300'),
+        h.AriaLabel(label),
+        h.Dir('ltr'),
+        h.Class('border p-2 text-lg'),
+        h.Value(value),
+        h.OnChange(onChange),
+      ]),
+    ],
+  );
+
+const levelButton = (
+  level: Level,
+  selected: boolean,
+  index: number,
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.button(
+    [
+      h.Type('button'),
+      h.AriaPressed(selected ? 'true' : 'false'),
+      h.Class(
+        `flex flex-1 flex-col items-start p-2 ${selected ? 'border-2 border-black' : 'border'} ${level === 'always' ? 'bg-green-100' : 'bg-amber-100'}`,
+      ),
+      h.OnClick(Message.ChangedRowLevel({ index, level })),
+    ],
+    [
+      h.span([h.Class('font-semibold')], [level === 'always' ? t.levelAlways : t.levelUsually]),
+      h.span(
+        [h.Class('text-sm')],
+        [level === 'always' ? t.levelAlwaysMeaning : t.levelUsuallyMeaning],
+      ),
+    ],
+  );
+
+const rowView = (
+  form: Form,
+  row: Form['rows'][number],
+  index: number,
+  short: boolean,
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const position = index + 1;
+  // Rows never overlap, so where one starts identifies it, and a level change keeps its element.
+  const key = row.from;
+  const pastMidnight = row.to <= row.from;
+  return h.keyed('li')(
+    key,
+    [h.Class('flex flex-col gap-2 border p-3')],
+    [
+      h.div(
+        [h.Class('flex items-end gap-3')],
+        [
+          timeField(
+            `from-${key}`,
+            t.rowFrom(position),
+            t.rowFrom(position),
+            displayTime(form, row.from),
+            (value) => Message.ChangedRowFrom({ index, value }),
+            h,
+          ),
+          timeField(
+            `to-${key}`,
+            t.rowTo(position),
+            t.rowTo(position),
+            displayTime(form, row.to),
+            (value) => Message.ChangedRowTo({ index, value }),
+            h,
+          ),
+          h.button(
+            [
+              h.Type('button'),
+              h.AriaLabel(t.removeRow(position)),
+              h.Class('ms-auto border px-3 py-2'),
+              h.OnClick(Message.ClickedRemoveRow({ index })),
+            ],
+            ['✕'],
+          ),
+        ],
+      ),
+      h.div(
+        [h.Role('group'), h.AriaLabel(t.rowLevel(position)), h.Class('flex gap-2')],
+        [
+          levelButton('always', row.level === 'always', index, t, h),
+          levelButton('usually', row.level === 'usually', index, t, h),
+        ],
+      ),
+      pastMidnight ? h.p([h.Class('text-sm')], [t.runsPastMidnight]) : h.empty,
+      short ? h.p([h.Class('border-s-4 border-red-600 ps-2 text-sm')], [t.tooShort]) : h.empty,
+    ],
+  );
+};
+
+const levelColour = {
+  always: 'bg-green-600',
+  usually: 'bg-amber-400',
+  never: 'bg-gray-200',
+} as const;
+
+/** The whole local day from midnight: one segment per stretch of windows at one level. */
+const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
+  const slots = slotAvailability(form.rows);
+  const segments = Array.reduce(
+    slots,
+    [] as Array<{ start: number; length: number; level: (typeof slots)[number] }>,
+    (acc, level, start) => {
+      const last = acc[acc.length - 1];
+      if (last !== undefined && last.level === level) {
+        return [...acc.slice(0, -1), { ...last, length: last.length + 1 }];
+      }
+      return [...acc, { start, length: 1, level }];
+    },
+  );
+  return h.div(
+    [h.Class('flex flex-col gap-1'), h.Dir('ltr')],
+    [
+      h.div(
+        [
+          h.Role('img'),
+          h.AriaLabel(t.dayStrip),
+          h.Class('grid h-4 overflow-hidden rounded'),
+          h.Style({ gridTemplateColumns: 'repeat(288, minmax(0, 1fr))' }),
+        ],
+        Array.map(segments, ({ start, length, level }) =>
+          h.keyed('div')(String(start), [
+            h.Class(levelColour[level]),
+            h.Style({ gridColumn: `span ${length}` }),
+          ]),
+        ),
+      ),
+      h.div(
+        [h.Class('flex justify-between text-xs')],
+        Array.map([0, 6, 12, 18, 24], (hour) =>
+          h.keyed('span')(String(hour), [], [displayMinutes(form, hour * 60)]),
+        ),
+      ),
+    ],
+  );
+};
+
+const countsFor = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
+  const runs = describeCoverage(form.rows);
+  return Array.isReadonlyArrayNonEmpty(runs)
+    ? h.p(
+        [h.Class('text-sm')],
+        [
+          h.strong([], [t.countsForHeading]),
+          ' ',
+          h.span(
+            [h.Dir('ltr')],
+            [
+              Array.join(
+                Array.map(
+                  runs,
+                  (run) =>
+                    `${displayTime(form, run.from)} – ${displayTime(form, run.to)} (${run.level === 'always' ? t.levelAlways : t.levelUsually})`,
+                ),
+                ' · ',
+              ),
+            ],
+          ),
+        ],
+      )
+    : h.p([h.Class('text-sm')], [h.strong([], [t.countsAsNever])]);
+};
+
+const zoneHeader = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-2 border-b pb-3')],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-2')],
+        [
+          h.p(
+            [h.Class('font-semibold')],
+            [t.timesIn(form.showUtc ? t.utcLabel : zoneLabel(form.timeZone))],
+          ),
+          h.button(
+            [h.Type('button'), h.Class('border px-3 py-1'), h.OnClick(Message.ClickedToggleUtc())],
+            [form.showUtc ? t.showMyTime : t.showUtc],
+          ),
+        ],
+      ),
+      h.label([h.For('time-zone'), h.Class('text-sm')], [t.timeZoneLabel]),
+      h.select(
+        [
+          h.Id('time-zone'),
+          h.Dir('ltr'),
+          h.Class(fieldStyle),
+          h.OnChange((value) => Message.ChangedTimeZone({ value })),
+        ],
+        Array.map(timeZoneChoices(form.timeZone), (zone) =>
+          h.keyed('option')(
+            zone,
+            [h.Value(zone), h.Selected(zone === form.timeZone)],
+            [zoneLabel(zone)],
+          ),
+        ),
+      ),
+    ],
+  );
+
+const respondingView = (
+  entry: RosterEntry,
+  form: Form,
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const short = tooShortRows(form.rows);
+  const submission = form.submission;
+  return h.form(
+    [h.OnSubmit(Message.SubmittedResponse()), h.Class('flex flex-col gap-4')],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-2')],
+        [
+          h.p([], [t.respondingAs, ' ', playerName(entry.name, h)]),
+          h.button(
+            [h.Type('button'), h.Class(linkStyle), h.OnClick(Message.ClickedPickAnotherName())],
+            [t.backToNames],
+          ),
+        ],
+      ),
+      zoneHeader(form, t, h),
+      Option.match(changedFrom(form), {
+        onNone: () => h.empty,
+        onSome: (stored) =>
+          h.p(
+            [h.Role('status'), h.Class('border border-amber-700 p-3')],
+            [t.timeZoneChanged(zoneLabel(stored), zoneLabel(form.timeZone))],
+          ),
+      }),
+      h.h1([h.Class('text-2xl font-bold')], [t.freeQuestion]),
+      h.p([h.Class('text-sm')], [t.freeHint]),
+      Array.isReadonlyArrayNonEmpty(form.rows)
+        ? h.ul(
+            [h.Class('flex flex-col gap-3')],
+            Array.map(form.rows, (row, index) =>
+              rowView(form, row, index, short.includes(index), t, h),
+            ),
+          )
+        : h.p([h.Class('text-sm')], [t.noRowsYet]),
+      form.rows.length >= MAX_ROWS
+        ? h.p([h.Class('text-sm')], [t.rowLimit(MAX_ROWS)])
+        : h.button(
+            [h.Type('button'), h.Class('border p-2'), h.OnClick(Message.ClickedAddRow())],
+            [t.addRow],
+          ),
+      dayStrip(form, t, h),
+      countsFor(form, t, h),
+      h.div(
+        [h.Class('flex items-center gap-2')],
+        [
+          h.input([
+            h.Id('confirm-time-zone'),
+            h.Type('checkbox'),
+            h.Checked(form.confirmed),
+            h.OnClick(Message.ClickedConfirmTimeZone()),
+          ]),
+          h.label([h.For('confirm-time-zone')], [t.confirmTimeZone(zoneLabel(form.timeZone))]),
+        ],
+      ),
+      Submission.match(submission, {
+        Idle: () => h.empty,
+        Unconfirmed: () => h.p([h.Role('alert')], [t.confirmTimeZoneFirst]),
+        Submitting: () => h.p([], [t.savingResponse]),
+        Failed: () => h.p([h.Role('alert')], [t.saveFailed]),
+      }),
+      h.button([h.Type('submit'), h.Class(buttonStyle)], [t.submitResponse]),
+    ],
+  );
+};
+
+const warningView = (entry: RosterEntry, t: Messages, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-3')],
+    [
+      h.h1([h.Class('text-2xl font-bold')], [playerName(entry.name, h)]),
+      h.p([h.Role('alert'), h.Class('border border-amber-700 p-3')], [t.existingResponseWarning]),
+      h.button(
+        [h.Type('button'), h.Class(buttonStyle), h.OnClick(Message.ClickedEditExistingResponse())],
+        [t.editExistingResponse],
+      ),
+      h.button(
+        [
+          h.Type('button'),
+          h.Class('border px-4 py-2'),
+          h.OnClick(Message.ClickedPickAnotherName()),
+        ],
+        [t.pickAnotherName],
+      ),
+    ],
+  );
+
+const foundView = (found: Found, t: Messages, h: HtmlBuilder<Message>): Html =>
+  Step.match(found.step, {
+    Picking: ({ saved }) => rosterPickerView(found, saved, t, h),
+    LoadingResponse: () => h.p([], [t.loading]),
+    LoadFailed: () =>
+      h.div(
+        [h.Class('flex flex-col gap-3')],
+        [
+          h.p([h.Role('alert')], [t.loadResponseFailed]),
+          h.button(
+            [h.Type('button'), h.Class(linkStyle), h.OnClick(Message.ClickedPickAnotherName())],
+            [t.backToNames],
+          ),
+        ],
+      ),
+    Warning: ({ entry }) => warningView(entry, t, h),
+    Responding: ({ entry, form }) => respondingView(entry, form, t, h),
+  });
 
 const lookupView = (lookup: Lookup, t: Messages, h: HtmlBuilder<Message>): Html =>
   Lookup.match(lookup, {
     CheckingStoredPin: () => h.p([], [t.loading]),
     AskingPin: (asking) => pinPromptView(asking, t, h),
     Opening: () => h.p([], [t.loading]),
-    Found: (found) => rosterPickerView(found, t, h),
+    Found: (found) => foundView(found, t, h),
     NoSuchPoll: () =>
       h.div(
         [],

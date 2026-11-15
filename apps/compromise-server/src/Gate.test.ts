@@ -29,12 +29,12 @@ const setup = async () => {
     { disableLogger: true },
   );
   disposers.push(dispose);
-  const call = (method: string, path: string, headers: Record<string, string> = {}) =>
+  const call = (method: string, path: string, headers: Record<string, string> = {}, body = '{}') =>
     handler(
       new Request(`https://compromise.test${path}`, {
         method,
         headers: { 'content-type': 'application/json', ...headers },
-        ...(method === 'GET' ? {} : { body: '{}' }),
+        ...(method === 'GET' ? {} : { body }),
       }),
     );
   const created = await handler(
@@ -184,8 +184,8 @@ describe('reading a poll through the gate', () => {
     expect(await response.json()).toEqual({
       allianceName: 'Dawn',
       roster: [
-        { id: 'id-0', name: 'Ana' },
-        { id: 'id-1', name: 'Ben' },
+        { id: 'id-0', name: 'Ana', responded: false },
+        { id: 'id-1', name: 'Ben', responded: false },
       ],
       responseCount: 0,
     });
@@ -204,5 +204,29 @@ describe('reading a poll through the gate', () => {
     const { call } = await setup();
     const response = await call('POST', '/api/polls');
     expect(response.status).not.toBe(401);
+  });
+});
+
+describe('responding through the gate', () => {
+  const body = JSON.stringify({
+    rows: [{ from: '18:00', to: '20:00', level: 'always' }],
+    timeZone: 'UTC',
+  });
+
+  test('the response endpoints are among the gated ones', () => {
+    const gated = gatedEndpoints().map(({ endpoint }) => endpoint.identifier);
+    expect(gated).toEqual(expect.arrayContaining(['getResponse', 'submitResponse']));
+  });
+
+  test('a response is stored and read back with the PIN, and refused without it', async () => {
+    const { call, code } = await setup();
+    const path = `/api/polls/${code}/responses/id-0`;
+    const send = (method: string, headers: Record<string, string>) =>
+      call(method, path, headers, body);
+    expect((await send('PUT', {})).status).toBe(401);
+    expect((await send('GET', {})).status).toBe(401);
+    expect((await send('PUT', { [pinHeader]: '1234' })).status).toBe(200);
+    const read = await send('GET', { [pinHeader]: '1234' });
+    expect(await read.json()).toEqual({ response: JSON.parse(body) });
   });
 });

@@ -1,0 +1,288 @@
+import { Option } from 'effect';
+import {
+  all,
+  Command,
+  change,
+  click,
+  displayValue,
+  expect,
+  expectAll,
+  given,
+  label,
+  role,
+  scene,
+  selector,
+  submit,
+  text,
+} from 'foldkit/scene';
+import { describe, test } from 'vitest';
+
+import { blankForm, formFromStored } from './Form';
+import { FetchPoll, LoadResponse, Message, type Model, SubmitResponse, update, view } from './main';
+
+const NOW = Date.UTC(2026, 6, 1, 12, 0); // Lisbon is UTC+1 on this day
+const roster = [
+  { id: 'a', name: 'Ana', responded: false },
+  { id: 'b', name: 'Ben', responded: true },
+] as const;
+
+const pollModel = (step: object = { _tag: 'Picking', saved: false }): Model => ({
+  language: 'en',
+  origin: 'https://compromise.dawn.academy',
+  page: {
+    _tag: 'Poll',
+    code: 'abc234',
+    lookup: {
+      _tag: 'Found',
+      allianceName: 'Dawn',
+      roster,
+      responseCount: 1,
+      search: '',
+      pin: '1234',
+      step,
+    } as never,
+  },
+});
+
+const responding = (form = blankForm('Europe/Lisbon', NOW)): Model =>
+  pollModel({ _tag: 'Responding', entry: roster[0], form });
+
+const seed = formFromStored(
+  {
+    rows: [
+      { from: '18:00', to: '20:30', level: 'always' },
+      { from: '20:30', to: '22:30', level: 'usually' },
+    ],
+    timeZone: 'Europe/Lisbon',
+  },
+  'Europe/Lisbon',
+  NOW,
+);
+
+describe('the roster picker', () => {
+  test('marks the names that responded, with the count', () => {
+    scene(
+      { update, view },
+      given(pollModel()),
+      expect(text('1 responded')).toExist(),
+      expectAll(all.text('Responded')).toHaveCount(1),
+    );
+  });
+
+  test('picking a name loads its response, then opens the question', () => {
+    scene(
+      { update, view },
+      given(pollModel()),
+      click(role('button', { name: /Ana/ })),
+      Command.resolve(
+        LoadResponse,
+        Message.SucceededLoadResponse({
+          entryId: 'a',
+          response: Option.none(),
+          deviceTimeZone: 'Europe/Lisbon',
+          now: NOW,
+        }),
+      ),
+      expect(text('When are you free to play?')).toExist(),
+    );
+  });
+
+  test('a name that responded warns, with both choices', () => {
+    scene(
+      { update, view },
+      given(pollModel()),
+      click(role('button', { name: /Ben/ })),
+      Command.resolve(
+        LoadResponse,
+        Message.SucceededLoadResponse({
+          entryId: 'b',
+          response: Option.some({ rows: seed.rows, timeZone: 'Europe/Lisbon' }),
+          deviceTimeZone: 'Europe/Lisbon',
+          now: NOW,
+        }),
+      ),
+      expect(text('This name already has a response.')).toExist(),
+      expect(role('button', { name: 'Pick another name' })).toExist(),
+      click(role('button', { name: 'Edit the existing response' })),
+      expect(displayValue('18:00')).toExist(),
+    );
+  });
+
+  test('says so right after a response was saved', () => {
+    scene(
+      { update, view },
+      given(pollModel({ _tag: 'Picking', saved: true })),
+      expect(text('Your response was saved.')).toExist(),
+    );
+  });
+});
+
+describe('the availability input', () => {
+  test('asks the question and offers to add a time', () => {
+    scene(
+      { update, view },
+      given(responding()),
+      expect(text('When are you free to play?')).toExist(),
+      expect(
+        text('Nothing added yet. Until you add a time, you count as Never all day.'),
+      ).toExist(),
+      expect(text('You count as Never all day.')).toExist(),
+      expect(role('button', { name: '+ Add a time' })).toExist(),
+    );
+  });
+
+  test('adds a row with native time inputs in 5-minute steps', () => {
+    scene(
+      { update, view },
+      given(responding()),
+      click(role('button', { name: '+ Add a time' })),
+      expect(label('From, time 1')).toHaveAttr('type', 'time'),
+      expect(label('From, time 1')).toHaveAttr('step', '300'),
+      expect(label('To, time 1')).toHaveAttr('type', 'time'),
+      expect(displayValue('18:00')).toExist(),
+      expect(displayValue('20:00')).toExist(),
+    );
+  });
+
+  test('the level labels carry their meaning', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      expect(text('every hunt')).toExist(),
+      expect(text('at least 3 of 4')).toExist(),
+    );
+  });
+
+  test('a To time before From is a row that runs past midnight', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      change(label('To, time 2'), '02:00'),
+      expect(text('Runs past midnight.')).toExist(),
+      // The row is still found after its time changed: it kept its place.
+      expect(label('To, time 2')).toExist(),
+    );
+  });
+
+  test('a row too short to fit a hunt says so', () => {
+    scene(
+      { update, view },
+      given(
+        responding({
+          ...blankForm('Europe/Lisbon', NOW),
+          rows: [{ from: '10:00', to: '10:20', level: 'always' }],
+        }),
+      ),
+      expect(text('Too short to fit a 30-minute hunt.')).toExist(),
+    );
+  });
+
+  test('states what the player counts for, in one sentence', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      expect(text('You count for hunts starting:')).toExist(),
+      expect(text('18:00 – 20:00 (Always) · 20:05 – 22:00 (Usually)')).toExist(),
+      expect(role('img', { name: 'Your whole day, from midnight on your clock' })).toExist(),
+    );
+  });
+
+  test('a response of 24 rows offers no more', () => {
+    const rows = Array.from({ length: 24 }, (_, i) => ({
+      from: `${String(i).padStart(2, '0')}:00`,
+      to: `${String(i).padStart(2, '0')}:30`,
+      level: 'always' as const,
+    }));
+    scene(
+      { update, view },
+      given(responding({ ...blankForm('UTC', NOW), rows })),
+      expect(text('A response can have at most 24 times.')).toExist(),
+      expect(role('button', { name: '+ Add a time' })).not.toExist(),
+    );
+  });
+});
+
+describe('time zone and UTC', () => {
+  test('the header states the zone and lets the player change it', () => {
+    scene(
+      { update, view },
+      given(responding()),
+      expect(text('Times in Europe/Lisbon')).toExist(),
+      expect(label('Time zone')).toExist(),
+      change(label('Time zone'), 'Asia/Tokyo'),
+      expect(text('Times in Asia/Tokyo')).toExist(),
+    );
+  });
+
+  test('one button shows every time in UTC and back, leaving rows where they are', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      expect(displayValue('18:00')).toExist(),
+      click(role('button', { name: 'Show UTC' })),
+      expect(text('Times in UTC')).toExist(),
+      expect(displayValue('17:00')).toExist(),
+      expect(displayValue('18:00')).not.toExist(),
+      expect(text('17:00 – 19:00 (Always) · 19:05 – 21:00 (Usually)')).toExist(),
+      click(role('button', { name: 'Show my time' })),
+      expect(displayValue('18:00')).toExist(),
+    );
+  });
+
+  test('says that the zone changed, and where the rows stay', () => {
+    scene(
+      { update, view },
+      given(
+        responding(
+          formFromStored({ rows: seed.rows, timeZone: 'America/New_York' }, 'Europe/Lisbon', NOW),
+        ),
+      ),
+      expect(text(/Your time zone changed from America\/New York to Europe\/Lisbon\./)).toExist(),
+      expect(displayValue('18:00')).toExist(),
+    );
+  });
+});
+
+describe('submitting', () => {
+  test('asks the player to confirm the time zone first', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      expect(label('My time zone is Europe/Lisbon')).toExist(),
+      submit(selector('form')),
+      expect(text('Confirm your time zone before submitting.')).toExist(),
+    );
+  });
+
+  test('sends the response once the zone is confirmed', () => {
+    scene(
+      { update, view },
+      given(responding(seed)),
+      click(label('My time zone is Europe/Lisbon')),
+      submit(selector('form')),
+      expect(text('Saving…')).toExist(),
+      Command.resolve(SubmitResponse, Message.SucceededSubmitResponse()),
+      Command.resolve(
+        FetchPoll,
+        Message.SucceededFetchPoll({
+          allianceName: 'Dawn',
+          roster: [
+            { id: 'a', name: 'Ana', responded: true },
+            { id: 'b', name: 'Ben', responded: true },
+          ],
+          responseCount: 2,
+        }),
+      ),
+      expect(text('Your response was saved.')).toExist(),
+      expect(text('2 responded')).toExist(),
+    );
+  });
+
+  test('every row has two native time inputs', () => {
+    scene(
+      { update, view },
+      given(responding({ ...seed, showUtc: true })),
+      expectAll(all.selector('input[type="time"]')).toHaveCount(4),
+    );
+  });
+});

@@ -43,3 +43,43 @@ describe('migrations', () => {
     expect(database.prepare('SELECT name FROM roster_entry').all()).toEqual([{ name: 'Ana' }]);
   });
 });
+
+describe('responses', () => {
+  test('a poll and its roster stored before responses existed survive, with no responses', () => {
+    const database = new DatabaseSync(':memory:');
+    const [first, second, ...later] = migrations;
+    if (first === undefined || second === undefined) throw new Error('missing migrations');
+    apply(database, first);
+    apply(database, second);
+    database.exec("INSERT INTO poll (id, alliance_name, pin) VALUES (1, 'Dawn', '1234')");
+    database.exec("INSERT INTO roster_entry (id, name, position) VALUES ('a', 'Ana', 0)");
+    for (const name of later) apply(database, name);
+
+    expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 1 });
+    expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 0 });
+  });
+
+  test('a response holds rows, a time zone and both times, and goes with its roster entry', () => {
+    const database = new DatabaseSync(':memory:');
+    database.exec('PRAGMA foreign_keys = ON');
+    for (const name of migrations) apply(database, name);
+    database.exec("INSERT INTO poll (id, alliance_name) VALUES (1, 'Dawn')");
+    database.exec("INSERT INTO roster_entry (id, name, position) VALUES ('a', 'Ana', 0)");
+    database.exec(
+      `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
+       VALUES ('a', '[]', 'Europe/Lisbon', 1, 2)`,
+    );
+    expect(database.prepare('SELECT * FROM response').all()).toEqual([
+      {
+        roster_entry_id: 'a',
+        rows: '[]',
+        time_zone: 'Europe/Lisbon',
+        first_submitted_at: 1,
+        last_changed_at: 2,
+      },
+    ]);
+
+    database.exec("DELETE FROM roster_entry WHERE id = 'a'");
+    expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 0 });
+  });
+});

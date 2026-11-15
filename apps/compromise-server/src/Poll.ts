@@ -7,9 +7,11 @@ import {
   decideAccess,
   type NewPoll,
   type PresentedCredentials,
+  type ResponseLookup,
   type StoredPoll,
+  type StoredResponse,
 } from './Handlers.ts';
-import { poll, relations, rosterEntry } from './schema.ts';
+import { poll, relations, response, rosterEntry } from './schema.ts';
 
 const POLL_ROW_ID = 1;
 
@@ -27,6 +29,22 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
 
     return Effect.gen(function* () {
       const db = yield* Drizzle.DurableObject({ migrations, relations });
+
+      /** Why a response cannot be read or stored here, or null when this poll has that name. */
+      const missingTarget = (entryId: string) =>
+        Effect.gen(function* () {
+          if (
+            (yield* db.select({ id: poll.id }).from(poll).where(eq(poll.id, POLL_ROW_ID)))
+              .length === 0
+          ) {
+            return 'NoSuchPoll' as const;
+          }
+          const entries = yield* db
+            .select({ id: rosterEntry.id })
+            .from(rosterEntry)
+            .where(eq(rosterEntry.id, entryId));
+          return entries.length === 0 ? ('NoSuchName' as const) : null;
+        });
 
       return {
         /**
@@ -87,13 +105,50 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
               .select({ id: rosterEntry.id, name: rosterEntry.name })
               .from(rosterEntry)
               .orderBy(asc(rosterEntry.position));
-            // Responses arrive with their own ticket; until then nobody has responded.
+            const responded = new Set(
+              (yield* db.select({ id: response.rosterEntryId }).from(response)).map(({ id }) => id),
+            );
             const stored: StoredPoll = {
               allianceName: found.allianceName,
-              roster,
-              responseCount: 0,
+              roster: roster.map((entry) => ({ ...entry, responded: responded.has(entry.id) })),
+              responseCount: responded.size,
             };
             return stored;
+          }).pipe(Effect.orDie),
+        /** Resolves to the stored response, or to null in it while the name has none. */
+        getResponse: (entryId: string) =>
+          Effect.gen(function* () {
+            const missing = yield* missingTarget(entryId);
+            if (missing !== null) return { _tag: missing } as const satisfies ResponseLookup;
+            const rows = yield* db
+              .select({ rows: response.rows, timeZone: response.timeZone })
+              .from(response)
+              .where(eq(response.rosterEntryId, entryId));
+            const found: StoredResponse | null = rows[0] ?? null;
+            return { _tag: 'Found', response: found } as const satisfies ResponseLookup;
+          }).pipe(Effect.orDie),
+        /**
+         * Stores the response of one roster entry. The first submission sets the first-submitted
+         * time. Every submission sets the last-changed time.
+         */
+        putResponse: (entryId: string, input: StoredResponse, now: number) =>
+          Effect.gen(function* () {
+            const missing = yield* missingTarget(entryId);
+            if (missing !== null) return missing;
+            yield* db
+              .insert(response)
+              .values({
+                rosterEntryId: entryId,
+                rows: input.rows,
+                timeZone: input.timeZone,
+                firstSubmittedAt: now,
+                lastChangedAt: now,
+              })
+              .onConflictDoUpdate({
+                target: response.rosterEntryId,
+                set: { rows: input.rows, timeZone: input.timeZone, lastChangedAt: now },
+              });
+            return 'Saved' as const;
           }).pipe(Effect.orDie),
       };
     });

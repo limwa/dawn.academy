@@ -57,6 +57,45 @@ export interface Messages {
   readonly rosterSize: (count: number) => string;
   readonly noNamesMatch: string;
 
+  readonly respondedMark: string;
+  readonly savedNotice: string;
+  readonly loadResponseFailed: string;
+  readonly backToNames: string;
+  readonly respondingAs: string;
+  readonly existingResponseWarning: string;
+  readonly pickAnotherName: string;
+  readonly editExistingResponse: string;
+
+  readonly timesIn: (zone: string) => string;
+  readonly timeZoneLabel: string;
+  readonly showUtc: string;
+  readonly showMyTime: string;
+  readonly utcLabel: string;
+  readonly freeQuestion: string;
+  readonly freeHint: string;
+  readonly noRowsYet: string;
+  readonly rowFrom: (position: number) => string;
+  readonly rowTo: (position: number) => string;
+  readonly rowLevel: (position: number) => string;
+  readonly removeRow: (position: number) => string;
+  readonly levelAlways: string;
+  readonly levelAlwaysMeaning: string;
+  readonly levelUsually: string;
+  readonly levelUsuallyMeaning: string;
+  readonly tooShort: string;
+  readonly runsPastMidnight: string;
+  readonly addRow: string;
+  readonly rowLimit: (max: number) => string;
+  readonly dayStrip: string;
+  readonly countsForHeading: string;
+  readonly countsAsNever: string;
+  readonly timeZoneChanged: (stored: string, current: string) => string;
+  readonly confirmTimeZone: (zone: string) => string;
+  readonly confirmTimeZoneFirst: string;
+  readonly submitResponse: string;
+  readonly savingResponse: string;
+  readonly saveFailed: string;
+
   readonly manageHeading: string;
   readonly manageUnavailable: string;
 }
@@ -114,6 +153,47 @@ const en: Messages = {
       other: `${count} names on the roster`,
     }),
   noNamesMatch: 'No names match.',
+
+  respondedMark: 'Responded',
+  savedNotice: 'Your response was saved.',
+  loadResponseFailed: 'Could not load this name. Try again.',
+  backToNames: 'Back to the names',
+  respondingAs: 'Responding as',
+  existingResponseWarning: 'This name already has a response.',
+  pickAnotherName: 'Pick another name',
+  editExistingResponse: 'Edit the existing response',
+
+  timesIn: (zone) => `Times in ${zone}`,
+  timeZoneLabel: 'Time zone',
+  showUtc: 'Show UTC',
+  showMyTime: 'Show my time',
+  utcLabel: 'UTC',
+  freeQuestion: 'When are you free to play?',
+  freeHint:
+    "Add each stretch of time you're free. A hunt lasts 30 minutes, so you're counted for hunts that fit inside it.",
+  noRowsYet: 'Nothing added yet. Until you add a time, you count as Never all day.',
+  rowFrom: (position) => `From, time ${position}`,
+  rowTo: (position) => `To, time ${position}`,
+  rowLevel: (position) => `How often, time ${position}`,
+  removeRow: (position) => `Remove time ${position}`,
+  levelAlways: 'Always',
+  levelAlwaysMeaning: 'every hunt',
+  levelUsually: 'Usually',
+  levelUsuallyMeaning: 'at least 3 of 4',
+  tooShort: 'Too short to fit a 30-minute hunt.',
+  runsPastMidnight: 'Runs past midnight.',
+  addRow: '+ Add a time',
+  rowLimit: (max) => `A response can have at most ${max} times.`,
+  dayStrip: 'Your whole day, from midnight on your clock',
+  countsForHeading: 'You count for hunts starting:',
+  countsAsNever: 'You count as Never all day.',
+  timeZoneChanged: (stored, current) =>
+    `Your time zone changed from ${stored} to ${current}. Your times stay where they are on the clock. Check that they still suit you. The new time zone is saved when you submit.`,
+  confirmTimeZone: (zone) => `My time zone is ${zone}`,
+  confirmTimeZoneFirst: 'Confirm your time zone before submitting.',
+  submitResponse: 'Submit response',
+  savingResponse: 'Saving…',
+  saveFailed: 'Could not save your response. Try again.',
 
   manageHeading: 'Manage poll',
   manageUnavailable: 'Managing a poll is not available yet.',
