@@ -200,6 +200,31 @@ describe('results for players, on a closed poll', () => {
   });
 });
 
+describe('responses of a closed poll', () => {
+  test('cannot be read by any player request, for any name', async () => {
+    const { call, code, pin, key, idOf, setClosed } = await setup();
+    await setClosed(true);
+    for (const name of ['Ana', 'Ben', 'Cy', 'Dee', 'Zoë']) {
+      for (const headers of [pin, key]) {
+        const response = await call('GET', `/api/polls/${code}/responses/${idOf(name)}`, headers);
+        expect(response.status).toBe(409);
+        const body = await response.text();
+        expect(body).toContain('PollClosed');
+        expect(body).not.toContain('rows');
+        expect(body).not.toContain('timeZone');
+      }
+    }
+  });
+
+  test('can be read again to be corrected once the poll is reopened', async () => {
+    const { call, code, pin, idOf, setClosed } = await setup();
+    await setClosed(true);
+    await setClosed(false);
+    const response = await call('GET', `/api/polls/${code}/responses/${idOf('Ana')}`, pin);
+    expect(response.status).toBe(200);
+  });
+});
+
 describe('the contract', () => {
   /** Every property name in every schema an endpoint can answer with, however deep. */
   const successNames = (group: string, identifier: string): Set<string> | undefined => {

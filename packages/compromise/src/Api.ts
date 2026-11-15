@@ -166,11 +166,15 @@ export type ResponseBody = typeof ResponseBody.Type;
 
 const entryParams = Schema.Struct({ code: Schema.String, entryId: Schema.String });
 
-/** `response` is null while the name has not responded. First-submitted and last-changed times never reach a player. */
+/**
+ * `response` is null while the name has not responded. First-submitted and last-changed times never
+ * reach a player. A response is read to be corrected, so a closed poll answers `PollClosed` and
+ * gives no one's availability away.
+ */
 const getResponse = HttpApiEndpoint.get('getResponse', '/polls/:code/responses/:entryId', {
   params: entryParams,
   success: Schema.Struct({ response: Schema.NullOr(ResponseBody) }),
-  error: [PollNotFound, NoSuchName],
+  error: [PollNotFound, NoSuchName, PollClosed],
 });
 
 /** Stores the response of one name, replacing a previous one. */

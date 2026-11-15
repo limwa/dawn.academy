@@ -114,6 +114,7 @@ export const makeInMemoryPollStore = () => {
         const held = created.get(code);
         if (held === undefined) return { _tag: 'NoSuchPoll' } as const;
         if (entryOf(held, entryId) === undefined) return { _tag: 'NoSuchName' } as const;
+        if (held.closed) return { _tag: 'Closed' } as const;
         const stored = held.responses.get(entryId);
         return {
           _tag: 'Found',
