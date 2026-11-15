@@ -94,25 +94,24 @@ export const makePlayerGate = (store: PollStore) =>
 /** Open to anyone. */
 export const makePollHandlers = (store: PollStore) =>
   HttpApiBuilder.group(CompromiseApi, 'polls', (group) =>
-    group
-      .handle('createPoll', ({ payload }) =>
-        Effect.gen(function* () {
-          const result = validatePollInput(payload);
-          if (result._tag === 'Invalid') {
-            return yield* Effect.fail(new InvalidPollInput({ problems: result.problems }));
-          }
-          const { allianceName, names, pin } = result.value;
+    group.handle('createPoll', ({ payload }) =>
+      Effect.gen(function* () {
+        const result = validatePollInput(payload);
+        if (result._tag === 'Invalid') {
+          return yield* Effect.fail(new InvalidPollInput({ problems: result.problems }));
+        }
+        const { allianceName, names, pin } = result.value;
 
-          // One secret for the poll, however many codes are tried.
-          const managementKey = yield* Effect.promise(generateManagementKey);
-          const managementKeyHash = yield* Effect.promise(() => hashManagementKey(managementKey));
+        // One secret for the poll, however many codes are tried.
+        const managementKey = yield* Effect.promise(generateManagementKey);
+        const managementKeyHash = yield* Effect.promise(() => hashManagementKey(managementKey));
 
-          const code = yield* claimFreshPollCode((candidate) =>
-            store.create(candidate, { allianceName, pin, managementKeyHash, names }),
-          );
-          return { code, managementKey };
-        }).pipe(Effect.catchTag('NoFreePollCode', Effect.die)),
-      ),
+        const code = yield* claimFreshPollCode((candidate) =>
+          store.create(candidate, { allianceName, pin, managementKeyHash, names }),
+        );
+        return { code, managementKey };
+      }).pipe(Effect.catchTag('NoFreePollCode', Effect.die)),
+    ),
   );
 
 /** Behind the PIN gate: see `PlayerGate`. A new player endpoint's handler goes here. */

@@ -14,7 +14,7 @@ import {
 } from 'foldkit/scene';
 import { describe, test } from 'vitest';
 
-import { CreatePoll, Message, type Model, update, view } from './main';
+import { CreatePoll, FetchPoll, Message, type Model, SavePin, update, view } from './main';
 
 const origin = 'https://compromise.dawn.academy';
 
@@ -42,6 +42,7 @@ const pollModel = (search = ''): Model => ({
       ],
       responseCount: 0,
       search,
+      pin: '1234',
     },
   },
 });
@@ -108,6 +109,67 @@ describe('home', () => {
       submit(selector('form')),
       expect(text('These names appear more than once. Every name must be unique:')).toExist(),
       expect(selector('bdi')).toHaveText('Ana'),
+    );
+  });
+});
+
+const askingModel = (notice: 'None' | 'Wrong' | 'Changed', pin = ''): Model => ({
+  language: 'en',
+  origin,
+  page: { _tag: 'Poll', code: 'abc234', lookup: { _tag: 'AskingPin', pin, notice } },
+});
+
+describe('PIN prompt', () => {
+  test('shows only the prompt: no alliance name and no roster', () => {
+    scene(
+      { update, view },
+      given(askingModel('None')),
+      expect(role('heading', { name: 'Enter the PIN' })).toExist(),
+      expect(label('PIN')).toExist(),
+      expect(role('button', { name: 'Open poll' })).toExist(),
+      expectAll(all.selector('bdi')).toHaveCount(0),
+      expectAll(all.selector('li')).toHaveCount(0),
+      expect(text('Dawn')).not.toExist(),
+      expect(text('Wrong PIN')).not.toExist(),
+    );
+  });
+
+  test('says plainly when the PIN is wrong, and still shows nothing about the poll', () => {
+    scene(
+      { update, view },
+      given(askingModel('Wrong', '9999')),
+      expect(text('That PIN is not right. Check it and try again.')).toExist(),
+      expectAll(all.selector('bdi')).toHaveCount(0),
+      expect(label('PIN')).toHaveValue('9999'),
+    );
+  });
+
+  test('says the PIN has changed when a remembered PIN stopped working', () => {
+    scene(
+      { update, view },
+      given(askingModel('Changed')),
+      expect(text('The PIN has changed. Enter the new PIN.')).toExist(),
+    );
+  });
+
+  test('typing a PIN and submitting asks the server with it', () => {
+    scene(
+      { update, view },
+      given(askingModel('None')),
+      type(label('PIN'), '1234'),
+      submit(selector('form')),
+      expect(text('Loading…')).toExist(),
+      Command.resolve(
+        FetchPoll,
+        Message.SucceededFetchPoll({
+          allianceName: 'Dawn',
+          roster: [{ id: 'a', name: 'Ana' }],
+          responseCount: 0,
+        }),
+      ),
+      Command.resolve(SavePin, Message.CompletedSavePin()),
+      expect(role('heading', { name: 'Dawn' })).toExist(),
+      expect(text('Ana')).toExist(),
     );
   });
 });

@@ -3,7 +3,16 @@ import { Command, given, message, model, story } from 'foldkit/story';
 import type { Url } from 'foldkit/url';
 import { describe, expect, test } from 'vitest';
 
-import { CreatePoll, FetchPoll, Message, type Model, update } from './main';
+import {
+  CreatePoll,
+  FetchPoll,
+  ForgetPin,
+  Message,
+  type Model,
+  ReadStoredPin,
+  SavePin,
+  update,
+} from './main';
 
 const homeModel: Model = {
   language: 'en',
@@ -133,45 +142,161 @@ describe('creating a poll', () => {
   });
 });
 
+const found = Message.SucceededFetchPoll({
+  allianceName: 'Dawn',
+  roster: [{ id: 'a', name: 'Ana' }],
+  responseCount: 0,
+});
+
+const openPoll = (code = 'abc234') => message(Message.ChangedUrl({ url: urlTo(`/poll/${code}`) }));
+
 describe('opening a poll link', () => {
-  test('a poll URL loads the poll by its code and keeps the roster to search', () => {
+  test('looks for a PIN this browser remembers, and asks the server for nothing yet', () => {
     story(
       update,
       given(homeModel),
-      message(Message.ChangedUrl({ url: urlTo('/poll/abc234') })),
-      Command.expectHas(FetchPoll),
+      openPoll(),
+      Command.expectExact(ReadStoredPin),
       model((current) => {
         expect(current.page).toMatchObject({
           _tag: 'Poll',
           code: 'abc234',
-          lookup: { _tag: 'Loading' },
+          lookup: { _tag: 'CheckingStoredPin' },
         });
       }),
-      Command.resolve(
-        FetchPoll,
-        Message.SucceededFetchPoll({
-          allianceName: 'Dawn',
-          roster: [{ id: 'a', name: 'Ana' }],
-          responseCount: 0,
-        }),
-      ),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+    );
+  });
+
+  test('a remembered PIN goes straight in and keeps the roster to search', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.expectHas(FetchPoll),
+      model((current) => {
+        expect(current.page).toMatchObject({ lookup: { _tag: 'Opening', pin: '1234' } });
+      }),
+      Command.resolve(FetchPoll, found),
+      Command.expectNone(),
       message(Message.UpdatedSearch({ value: 'An' })),
       model((current) => {
         expect(current.page).toMatchObject({
-          lookup: { _tag: 'Found', allianceName: 'Dawn', search: 'An', responseCount: 0 },
+          lookup: {
+            _tag: 'Found',
+            allianceName: 'Dawn',
+            search: 'An',
+            responseCount: 0,
+            pin: '1234',
+          },
         });
       }),
     );
   });
 
-  test('a code nobody created ends up as no such poll', () => {
+  test('with no remembered PIN it asks for one and shows nothing about the poll', () => {
     story(
       update,
       given(homeModel),
-      message(Message.ChangedUrl({ url: urlTo('/poll/zzzzzz') })),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          lookup: { _tag: 'AskingPin', pin: '', notice: 'None' },
+        });
+      }),
+    );
+  });
+
+  test('a PIN that is typed is sent, and remembered once the poll accepts it', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      message(Message.UpdatedPinAttempt({ value: '1234' })),
+      message(Message.SubmittedPin()),
+      Command.expectHas(FetchPoll),
+      Command.resolve(FetchPoll, found),
+      Command.expectExact(SavePin),
+      model((current) => {
+        expect(current.page).toMatchObject({ lookup: { _tag: 'Found', pin: '1234' } });
+      }),
+      Command.resolve(SavePin, Message.CompletedSavePin()),
+    );
+  });
+
+  test('submitting nothing sends nothing', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      message(Message.SubmittedPin()),
+      Command.expectNone(),
+    );
+  });
+
+  test('a wrong PIN says so, keeps the prompt, and remembers nothing', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      message(Message.UpdatedPinAttempt({ value: '9999' })),
+      message(Message.SubmittedPin()),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'WrongPin' })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          lookup: { _tag: 'AskingPin', pin: '9999', notice: 'Wrong' },
+        });
+      }),
+    );
+  });
+
+  test('a remembered PIN the poll no longer accepts is forgotten and the prompt returns', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'WrongPin' })),
+      Command.expectExact(ForgetPin),
+      Command.resolve(ForgetPin, Message.CompletedForgetPin()),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          lookup: { _tag: 'AskingPin', pin: '', notice: 'Changed' },
+        });
+      }),
+    );
+  });
+
+  test('a poll that has gone ends up as no such poll', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll('zzzzzz'),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
       model((current) => {
         expect(current.page).toMatchObject({ lookup: { _tag: 'NoSuchPoll' } });
+      }),
+    );
+  });
+
+  test('a server that cannot be reached is not mistaken for a wrong PIN', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'Unavailable' })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({ lookup: { _tag: 'Unavailable' } });
       }),
     );
   });

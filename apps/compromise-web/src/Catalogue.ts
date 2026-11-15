@@ -44,6 +44,12 @@ export interface Messages {
   readonly managementLinkLabel: string;
   readonly managementLinkWarning: string;
 
+  readonly pinPromptHeading: string;
+  readonly pinPromptHint: string;
+  readonly openPollButton: string;
+  readonly wrongPin: string;
+  readonly pinChanged: string;
+
   readonly noSuchPoll: string;
   readonly pollUnavailable: string;
   readonly searchLabel: string;
@@ -91,6 +97,12 @@ const en: Messages = {
   managementLinkLabel: 'Management link: keep this to yourself',
   managementLinkWarning:
     'Save the management link now. If you lose it, the poll can no longer be managed.',
+
+  pinPromptHeading: 'Enter the PIN',
+  pinPromptHint: 'Ask whoever shared this link for the PIN.',
+  openPollButton: 'Open poll',
+  wrongPin: 'That PIN is not right. Check it and try again.',
+  pinChanged: 'The PIN has changed. Enter the new PIN.',
 
   noSuchPoll: 'No such poll',
   pollUnavailable: 'Could not load the poll. Try again later.',

@@ -20,7 +20,9 @@ const run = <A, E>(
   Effect.runPromise(
     makeClient.pipe(
       Effect.flatMap(f),
-      Effect.provide(Layer.mergeAll(makePollHandlers(store), makePlayerGate(store), HttpServer.layerServices)),
+      Effect.provide(
+        Layer.mergeAll(makePollHandlers(store), makePlayerGate(store), HttpServer.layerServices),
+      ),
       Effect.scoped,
     ),
   );

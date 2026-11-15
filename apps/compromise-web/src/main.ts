@@ -1,7 +1,9 @@
-import { CompromiseApi, RosterEntry } from '@dawn.academy/compromise/Api';
+import { CompromiseApi, pinHeader, RosterEntry } from '@dawn.academy/compromise/Api';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
 import { Array, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import { Command, Http, Navigation, Url as FoldkitUrl } from 'foldkit';
 import type { Runtime, Update } from 'foldkit';
 import type { Document, Html, HtmlBuilder } from 'foldkit/html';
@@ -10,6 +12,7 @@ import { defineTaggedUnion } from 'foldkit/schema';
 import { modifyFields } from 'foldkit/struct';
 
 import { Language, catalogues, directionOf, fallbackLanguage, type Messages } from './Catalogue';
+import { forgetPin, readPin, savePin } from './PinStore';
 import { AppRoute, homeRouter, manageRouter, pollRouter, urlToAppRoute } from './route';
 
 // MODEL
@@ -23,13 +26,26 @@ const Creation = defineTaggedUnion({
 });
 type Creation = typeof Creation.Type;
 
+/** What the PIN prompt says above the field. */
+const PinNotice = Schema.Literals(['None', 'Wrong', 'Changed']);
+
+/**
+ * A poll link shows nothing about the poll until its PIN is accepted: no alliance name, no roster.
+ * `Found` is the only state that holds any of it, and it holds the PIN that earned it, which every
+ * later player request sends.
+ */
 const Lookup = defineTaggedUnion({
-  Loading: {},
+  /** Reading the PIN this browser remembers for the poll. */
+  CheckingStoredPin: {},
+  AskingPin: { pin: Schema.String, notice: PinNotice },
+  /** A PIN is with the server. `remembered` is true when the browser already held it. */
+  Opening: { pin: Schema.String, remembered: Schema.Boolean },
   Found: {
     allianceName: Schema.String,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
     search: Schema.String,
+    pin: Schema.String,
   },
   NoSuchPoll: {},
   Unavailable: {},
@@ -73,7 +89,12 @@ export const Message = defineMessageUnion({
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
   },
-  FailedFetchPoll: { reason: Schema.Literals(['NoSuchPoll', 'Unavailable']) },
+  FailedFetchPoll: { reason: Schema.Literals(['WrongPin', 'NoSuchPoll', 'Unavailable']) },
+  LoadedStoredPin: { pin: Schema.Option(Schema.String) },
+  UpdatedPinAttempt: { value: Schema.String },
+  SubmittedPin: {},
+  CompletedSavePin: {},
+  CompletedForgetPin: {},
   UpdatedSearch: { value: Schema.String },
   ClickedLink: { request: Navigation.UrlRequest },
   ChangedUrl: { url: FoldkitUrl.Url },
@@ -101,17 +122,52 @@ export const CreatePoll = Command.define('CreatePoll', {
     ),
 });
 
-export const FetchPoll = Command.define('FetchPoll', {
+export const ReadStoredPin = Command.define('ReadStoredPin', {
   args: { code: Schema.String },
-  messages: [Message.SucceededFetchPoll, Message.FailedFetchPoll],
+  messages: [Message.LoadedStoredPin],
   execute: ({ code }) =>
+    readPin(code).pipe(
+      Effect.map((pin) =>
+        Message.LoadedStoredPin({ pin: pin === undefined ? Option.none() : Option.some(pin) }),
+      ),
+    ),
+});
+
+export const SavePin = Command.define('SavePin', {
+  args: { code: Schema.String, pin: Schema.String },
+  messages: [Message.CompletedSavePin],
+  execute: ({ code, pin }) => savePin(code, pin).pipe(Effect.as(Message.CompletedSavePin())),
+});
+
+export const ForgetPin = Command.define('ForgetPin', {
+  args: { code: Schema.String },
+  messages: [Message.CompletedForgetPin],
+  execute: ({ code }) => forgetPin(code).pipe(Effect.as(Message.CompletedForgetPin())),
+});
+
+/**
+ * Every player request carries the PIN, in `pinHeader`: the server keeps no sessions. A later
+ * player endpoint's Command builds its client the same way, through `playerClient`.
+ */
+const playerClient = (pin: string) =>
+  HttpApiClient.make(CompromiseApi, {
+    transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(pinHeader, pin)),
+  });
+
+export const FetchPoll = Command.define('FetchPoll', {
+  args: { code: Schema.String, pin: Schema.String },
+  messages: [Message.SucceededFetchPoll, Message.FailedFetchPoll],
+  execute: ({ code, pin }) =>
     Effect.gen(function* () {
-      const client = yield* HttpApiClient.make(CompromiseApi);
-      const { allianceName, roster, responseCount } = yield* client.polls.getPoll({
+      const client = yield* playerClient(pin);
+      const { allianceName, roster, responseCount } = yield* client.player.getPoll({
         params: { code },
       });
       return Message.SucceededFetchPoll({ allianceName, roster, responseCount });
     }).pipe(
+      Effect.catchTag('WrongPin', () =>
+        Effect.succeed(Message.FailedFetchPoll({ reason: 'WrongPin' })),
+      ),
       Effect.catchTag('PollNotFound', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
       ),
@@ -156,8 +212,8 @@ const pageForUrl = (
       },
     }),
     Poll: ({ code }) => ({
-      model: { language, origin, page: Page.Poll({ code, lookup: Lookup.Loading() }) },
-      commands: [FetchPoll({ code })],
+      model: { language, origin, page: Page.Poll({ code, lookup: Lookup.CheckingStoredPin() }) },
+      commands: [ReadStoredPin({ code })],
     }),
     Manage: ({ code, key }) => ({
       model: { language, origin, page: Page.Manage({ code, key }) },
@@ -187,7 +243,9 @@ const onFound = (model: Model, f: (found: Lookup & { _tag: 'Found' }) => Lookup)
           modifyFields(poll, {
             lookup: () =>
               Lookup.match(poll.lookup, {
-                Loading: () => poll.lookup,
+                CheckingStoredPin: () => poll.lookup,
+                AskingPin: () => poll.lookup,
+                Opening: () => poll.lookup,
                 Found: f,
                 NoSuchPoll: () => poll.lookup,
                 Unavailable: () => poll.lookup,
@@ -197,6 +255,111 @@ const onFound = (model: Model, f: (found: Lookup & { _tag: 'Found' }) => Lookup)
     Manage: () => model,
     NotFound: () => model,
   });
+
+/** Runs `f` on the poll page's code and lookup. Anywhere else there is nothing to do. */
+const onLookup = (
+  model: Model,
+  f: (code: string, lookup: Lookup) => Update.Return<Model, Message>,
+): Update.Return<Model, Message> =>
+  Page.match<Update.Return<Model, Message>>(model.page, {
+    Home: () => ({ model }),
+    Poll: ({ code, lookup }) => f(code, lookup),
+    Manage: () => ({ model }),
+    NotFound: () => ({ model }),
+  });
+
+const setLookup = (model: Model, lookup: Lookup): Model =>
+  Page.match(model.page, {
+    Home: () => model,
+    Poll: (poll) =>
+      modifyFields(model, { page: () => modifyFields(poll, { lookup: () => lookup }) }),
+    Manage: () => model,
+    NotFound: () => model,
+  });
+
+/** The PIN is typed and with the server. */
+const openWith = (model: Model, code: string, pin: string, remembered: boolean) => ({
+  model: setLookup(model, Lookup.Opening({ pin, remembered })),
+  commands: [FetchPoll({ code, pin })],
+});
+
+const loadedStoredPin = (
+  model: Model,
+  stored: Option.Option<string>,
+): Update.Return<Model, Message> =>
+  onLookup(model, (code, lookup) =>
+    Lookup.match<Update.Return<Model, Message>>(lookup, {
+      CheckingStoredPin: () =>
+        Option.match(stored, {
+          onNone: () => ({
+            model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'None' })),
+          }),
+          onSome: (pin) => openWith(model, code, pin, true),
+        }),
+      AskingPin: () => ({ model }),
+      Opening: () => ({ model }),
+      Found: () => ({ model }),
+      NoSuchPoll: () => ({ model }),
+      Unavailable: () => ({ model }),
+    }),
+  );
+
+const submittedPin = (model: Model): Update.Return<Model, Message> =>
+  onLookup(model, (code, lookup) =>
+    Lookup.match<Update.Return<Model, Message>>(lookup, {
+      CheckingStoredPin: () => ({ model }),
+      AskingPin: ({ pin }) =>
+        pin.trim() === '' ? { model } : openWith(model, code, pin.trim(), false),
+      Opening: () => ({ model }),
+      Found: () => ({ model }),
+      NoSuchPoll: () => ({ model }),
+      Unavailable: () => ({ model }),
+    }),
+  );
+
+const succeededFetchPoll = (
+  model: Model,
+  poll: { allianceName: string; roster: ReadonlyArray<RosterEntry>; responseCount: number },
+): Update.Return<Model, Message> =>
+  onLookup(model, (code, lookup) =>
+    Lookup.match<Update.Return<Model, Message>>(lookup, {
+      CheckingStoredPin: () => ({ model }),
+      AskingPin: () => ({ model }),
+      Opening: ({ pin, remembered }) => ({
+        model: setLookup(model, Lookup.Found({ ...poll, search: '', pin })),
+        // A PIN is remembered only once the poll has accepted it.
+        commands: remembered ? [] : [SavePin({ code, pin })],
+      }),
+      Found: () => ({ model }),
+      NoSuchPoll: () => ({ model }),
+      Unavailable: () => ({ model }),
+    }),
+  );
+
+const failedFetchPoll = (
+  model: Model,
+  reason: 'WrongPin' | 'NoSuchPoll' | 'Unavailable',
+): Update.Return<Model, Message> =>
+  onLookup(model, (code, lookup) =>
+    Lookup.match<Update.Return<Model, Message>>(lookup, {
+      CheckingStoredPin: () => ({ model }),
+      AskingPin: () => ({ model }),
+      Opening: ({ pin, remembered }) => {
+        if (reason === 'NoSuchPoll') return { model: setLookup(model, Lookup.NoSuchPoll()) };
+        if (reason === 'Unavailable') return { model: setLookup(model, Lookup.Unavailable()) };
+        // The PIN that used to work does not any more: it was changed. Back to the prompt.
+        return remembered
+          ? {
+              model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'Changed' })),
+              commands: [ForgetPin({ code })],
+            }
+          : { model: setLookup(model, Lookup.AskingPin({ pin, notice: 'Wrong' })) };
+      },
+      Found: () => ({ model }),
+      NoSuchPoll: () => ({ model }),
+      Unavailable: () => ({ model }),
+    }),
+  );
 
 const setCreation = (model: Model, creation: Creation): Model =>
   onHome(model, (home) => modifyFields(home, { creation: () => creation }));
@@ -244,35 +407,26 @@ export const update = (model: Model, message: Message) =>
       model: setCreation(model, Creation.Rejected({ problems })),
     }),
     FailedCreatePoll: () => ({ model: setCreation(model, Creation.Failed()) }),
-    SucceededFetchPoll: ({ allianceName, roster, responseCount }) => ({
-      model: Page.match(model.page, {
-        Home: () => model,
-        Poll: (poll) =>
-          modifyFields(model, {
-            page: () =>
-              modifyFields(poll, {
-                lookup: () => Lookup.Found({ allianceName, roster, responseCount, search: '' }),
-              }),
+    SucceededFetchPoll: ({ allianceName, roster, responseCount }) =>
+      succeededFetchPoll(model, { allianceName, roster, responseCount }),
+    FailedFetchPoll: ({ reason }) => failedFetchPoll(model, reason),
+    LoadedStoredPin: ({ pin }) => loadedStoredPin(model, pin),
+    UpdatedPinAttempt: ({ value }) =>
+      onLookup(model, (_code, lookup) =>
+        Lookup.match<Update.Return<Model, Message>>(lookup, {
+          CheckingStoredPin: () => ({ model }),
+          AskingPin: (asking) => ({
+            model: setLookup(model, modifyFields(asking, { pin: () => value })),
           }),
-        Manage: () => model,
-        NotFound: () => model,
-      }),
-    }),
-    FailedFetchPoll: ({ reason }) => ({
-      model: Page.match(model.page, {
-        Home: () => model,
-        Poll: (poll) =>
-          modifyFields(model, {
-            page: () =>
-              modifyFields(poll, {
-                lookup: () =>
-                  reason === 'NoSuchPoll' ? Lookup.NoSuchPoll() : Lookup.Unavailable(),
-              }),
-          }),
-        Manage: () => model,
-        NotFound: () => model,
-      }),
-    }),
+          Opening: () => ({ model }),
+          Found: () => ({ model }),
+          NoSuchPoll: () => ({ model }),
+          Unavailable: () => ({ model }),
+        }),
+      ),
+    SubmittedPin: () => submittedPin(model),
+    CompletedSavePin: () => ({ model }),
+    CompletedForgetPin: () => ({ model }),
     UpdatedSearch: ({ value }) => ({
       model: onFound(model, (found) => modifyFields(found, { search: () => value })),
     }),
@@ -457,9 +611,43 @@ const rosterPickerView = (
   );
 };
 
+const pinPromptView = (
+  asking: Lookup & { _tag: 'AskingPin' },
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.form(
+    [h.OnSubmit(Message.SubmittedPin()), h.Class('flex flex-col gap-3')],
+    [
+      h.h1([h.Class('text-2xl font-bold')], [t.pinPromptHeading]),
+      asking.notice === 'None'
+        ? h.empty
+        : h.p(
+            [h.Role('alert'), h.Class('border border-red-700 p-3')],
+            [asking.notice === 'Wrong' ? t.wrongPin : t.pinChanged],
+          ),
+      h.label([h.For('poll-pin')], [t.pinLabel]),
+      h.p([h.Id('poll-pin-hint'), h.Class('text-sm')], [t.pinPromptHint]),
+      h.input([
+        h.Id('poll-pin'),
+        h.Type('text'),
+        h.InputMode('numeric'),
+        h.Autocomplete('off'),
+        h.AriaDescribedBy('poll-pin-hint'),
+        h.Class(fieldStyle),
+        h.Dir('ltr'),
+        h.Value(asking.pin),
+        h.OnInput((value) => Message.UpdatedPinAttempt({ value })),
+      ]),
+      h.button([h.Type('submit'), h.Class(buttonStyle)], [t.openPollButton]),
+    ],
+  );
+
 const lookupView = (lookup: Lookup, t: Messages, h: HtmlBuilder<Message>): Html =>
   Lookup.match(lookup, {
-    Loading: () => h.p([], [t.loading]),
+    CheckingStoredPin: () => h.p([], [t.loading]),
+    AskingPin: (asking) => pinPromptView(asking, t, h),
+    Opening: () => h.p([], [t.loading]),
     Found: (found) => rosterPickerView(found, t, h),
     NoSuchPoll: () =>
       h.div(
