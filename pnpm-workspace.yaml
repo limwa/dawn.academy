@@ -16,7 +16,7 @@ catalog:
   '@alchemy.run/frontend-frameworks': 2.0.0-beta.85
   '@changesets/changelog-github': ^1.0.1
   '@changesets/cli': ^3.0.3
-  '@effect/platform-browser': ~4.1.2
+  '@effect/platform-browser': 4.1.4
   '@foldkit/devtools': 0.170.0
   '@foldkit/oxlint-plugin': 0.15.4
   '@foldkit/ui': 0.170.0
@@ -29,7 +29,7 @@ catalog:
   '@typescript/native': npm:typescript@^7.0.2
   alchemy: 2.0.0-beta.85
   astro: ^7.4.0
-  effect: ~4.1.2
+  effect: 4.1.4
   foldkit: 0.170.0
   happy-dom: ^20.14.5
   nx: 24.0.2
