@@ -108,6 +108,50 @@ export const Results = Schema.Struct({
 });
 export type Results = typeof Results.Type;
 
+/** What the search found, for someone who must not see names: the same, with options that hold only counts. */
+export const PlayerSelected = Schema.Struct({
+  ...Selected.fields,
+  options: Schema.Array(PairSummary),
+});
+export type PlayerSelected = typeof PlayerSelected.Type;
+
+/**
+ * The results as players see them once the poll is closed. Every option is a `PairSummary`, so no
+ * name of a player who responded exists in this type. Only `noResponse` holds names: players
+ * already see who has responded, so who has not adds nothing new.
+ */
+export const PlayerResults = Schema.Struct({
+  ...Results.fields,
+  selection: Schema.NullOr(PlayerSelected),
+});
+export type PlayerResults = typeof PlayerResults.Type;
+
+/**
+ * Drops the names from results. Each field of an option is copied by name rather than dropping
+ * `groups` from a spread, so a field added to `PairView` later reaches players only on purpose.
+ */
+export const forPlayers = (results: Results): PlayerResults => ({
+  ...results,
+  selection:
+    results.selection === null
+      ? null
+      : {
+          ...results.selection,
+          options: results.selection.options.map(
+            ({ bt1, bt2, attendance, always, belowBest, ties, counts, addsNobody }) => ({
+              bt1,
+              bt2,
+              attendance,
+              always,
+              belowBest,
+              ties,
+              counts,
+              addsNobody,
+            }),
+          ),
+        },
+});
+
 /** A stored response, as the results need it. */
 export interface ResultsResponse {
   readonly entryId: string;

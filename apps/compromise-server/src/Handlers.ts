@@ -6,6 +6,7 @@ import {
   pinHeader,
   PlayerGate,
   PollClosed,
+  PollStillOpen,
   InvalidTimeZone,
   type ManagedResponse,
   NoSuchName,
@@ -22,7 +23,7 @@ import {
   validatePollInput,
   validateSettings,
 } from '@dawn.academy/compromise/PollInput';
-import { computeResults, type ResultsResponse } from '@dawn.academy/compromise/Results';
+import { computeResults, forPlayers, type ResultsResponse } from '@dawn.academy/compromise/Results';
 import { isTimeZone } from '@dawn.academy/compromise/TimeZone';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
@@ -129,6 +130,14 @@ export interface PollStore {
    * under this code. Callers have passed the management gate.
    */
   readonly getResultsInput: (code: string) => Effect.Effect<ResultsSource | null>;
+  /**
+   * The same as `getResultsInput`, for players: only while the poll is closed. An open poll
+   * answers 'Open' without reading any response. The check and the read are one step inside the
+   * object. Callers have passed the PIN gate.
+   */
+  readonly getClosedResultsInput: (
+    code: string,
+  ) => Effect.Effect<ResultsSource | 'Open' | null>;
   /**
    * Stores the response of one roster entry. The first one sets the first-submitted time; every
    * one sets the last-changed time, both to `now` (milliseconds since the epoch). A closed poll
@@ -260,6 +269,19 @@ export const makePlayerHandlers = (store: PollStore) =>
             return yield* Effect.fail(new NoSuchName({ entryId: params.entryId }));
           }
           return { response: found.response };
+        }),
+      )
+      .handle('getPlayerResults', ({ params }) =>
+        Effect.gen(function* () {
+          const found = yield* store.getClosedResultsInput(params.code);
+          if (found === null) return yield* Effect.fail(new PollNotFound({ code: params.code }));
+          if (found === 'Open') return yield* Effect.fail(new PollStillOpen({ code: params.code }));
+          const now = yield* Clock.currentTimeMillis;
+          return {
+            allianceName: found.allianceName,
+            // Slot rules are not stored yet: no slot is disabled.
+            ...forPlayers(computeResults({ ...found, disabled: new Set(), now: new Date(now) })),
+          };
         }),
       )
       .handle('submitResponse', ({ params, payload }) =>

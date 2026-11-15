@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { parseTime, SLOTS_PER_DAY, type Time } from './Availability.js';
-import { computeResults, type ResultsInput } from './Results.js';
+import {
+  computeResults,
+  forPlayers,
+  type PairSummary,
+  type PairView,
+  type PlayerResults,
+  type ResultsInput,
+} from './Results.js';
 
 /** The slot index of an `HH:MM` UTC start time. */
 const slot = (time: Time): number => parseTime(time) / 5;
@@ -206,5 +213,63 @@ describe('computeResults is a function of its input', () => {
     const first = computeResults(input(['Ana'], responses));
     const second = computeResults(input(['Ana'], responses));
     expect(second).toEqual(first);
+  });
+});
+
+describe('forPlayers', () => {
+  const roster = ['Ana', 'Ben', 'Cy', 'Dee', 'Eve'];
+  const responses = [
+    freeResponse('Ana', '10:00', '12:00'),
+    freeResponse('Ben', '10:00', '12:00', 'usually'),
+    freeResponse('Cy', '20:00', '22:00'),
+    freeResponse('Dee', '05:00', '06:00'),
+  ];
+  const full = computeResults(input(roster, responses));
+
+  it('keeps every number and the names of those with no response', () => {
+    const shown = forPlayers(full);
+    expect(shown.noResponse).toEqual(['Eve']);
+    expect(shown.responseCount).toBe(4);
+    expect(shown.rosterSize).toBe(5);
+    expect(shown.validUntil).toBe(full.validUntil);
+    expect(shown.selection?.slots).toEqual(full.selection?.slots);
+    expect(shown.selection?.disabled).toEqual(full.selection?.disabled);
+    const options = shown.selection?.options ?? [];
+    expect(options.length).toBeGreaterThan(0);
+    for (const [index, option] of options.entries()) {
+      const { groups: _groups, ...summary } = full.selection?.options[index] as PairView;
+      expect(option).toEqual(summary);
+    }
+  });
+
+  it('carries no name of a player who responded, anywhere', () => {
+    const text = JSON.stringify(forPlayers(full));
+    for (const name of ['Ana', 'Ben', 'Cy', 'Dee']) expect(text).not.toContain(name);
+    // The check would be vacuous if the full results did not hold them.
+    expect(JSON.stringify(full)).toContain('Ana');
+  });
+
+  it('keeps nothing but the summary fields of each option', () => {
+    const keys = Object.keys(forPlayers(full).selection?.options[0] ?? {}).toSorted();
+    expect(keys).toEqual([
+      'addsNobody',
+      'always',
+      'attendance',
+      'belowBest',
+      'bt1',
+      'bt2',
+      'counts',
+      'ties',
+    ]);
+  });
+
+  it('passes a poll with no selection through', () => {
+    expect(forPlayers(computeResults(input(['Ana'], []))).selection).toBeNull();
+  });
+
+  it('has a type whose options hold no groups', () => {
+    type Option = NonNullable<PlayerResults['selection']>['options'][number];
+    expectTypeOf<Option>().toEqualTypeOf<PairSummary>();
+    expectTypeOf<Option>().not.toHaveProperty('groups');
   });
 });
