@@ -37,7 +37,10 @@ const poll = {
 
 const loading: Model = init('abc234', 's3cret').model;
 const ready = (overrides: Partial<typeof poll> = {}): Model => {
-  const { model: afterLoad } = update(loading, Message.LoadedPoll({ ...poll, ...overrides }));
+  const { model: afterLoad } = update(
+    loading,
+    Message.SucceededFetchManagedPoll({ ...poll, ...overrides }),
+  );
   return afterLoad;
 };
 
@@ -54,7 +57,7 @@ describe('opening the management page', () => {
     story(
       update,
       given(loading),
-      message(Message.LoadedPoll(poll)),
+      message(Message.SucceededFetchManagedPoll(poll)),
       model((current) => {
         expect(readyOf(current)).toMatchObject({
           allianceName: 'Dawn',
@@ -71,7 +74,7 @@ describe('opening the management page', () => {
       story(
         update,
         given(loading),
-        message(Message.FailedLoadPoll({ reason })),
+        message(Message.FailedFetchManagedPoll({ reason })),
         Command.expectNone(),
         model((current) => expect(current.load).toEqual({ _tag: 'Failed', reason })),
       );
@@ -90,7 +93,7 @@ describe('settings', () => {
       Command.resolve(SaveSettings, Message.SucceededSaveSettings()),
       Command.resolve(
         FetchManagedPoll,
-        Message.LoadedPoll({ ...poll, allianceName: 'Dusk', pin: '987654' }),
+        Message.SucceededFetchManagedPoll({ ...poll, allianceName: 'Dusk', pin: '987654' }),
       ),
       model((current) => {
         expect(readyOf(current)).toMatchObject({
@@ -151,7 +154,10 @@ describe('closing and reopening', () => {
       given(ready()),
       message(Message.ClickedSetClosed({ closed: true })),
       Command.resolve(SetClosed, Message.SucceededSetClosed()),
-      Command.resolve(FetchManagedPoll, Message.LoadedPoll({ ...poll, closed: true })),
+      Command.resolve(
+        FetchManagedPoll,
+        Message.SucceededFetchManagedPoll({ ...poll, closed: true }),
+      ),
       model((current) => expect(readyOf(current).closed).toBe(true)),
     );
   });
@@ -161,9 +167,9 @@ describe('closing and reopening', () => {
       update,
       given(ready()),
       message(Message.ClickedSetClosed({ closed: true })),
-      Command.resolve(SetClosed, Message.FailedAction()),
+      Command.resolve(SetClosed, Message.FailedSetClosed()),
       model((current) => {
-        expect(readyOf(current).actionFailed).toBe(true);
+        expect(readyOf(current).lastAction._tag).toBe('Failed');
         expect(readyOf(current).closed).toBe(false);
       }),
     );
@@ -180,7 +186,7 @@ describe('roster', () => {
       Command.resolve(AddName, Message.SucceededAddName()),
       Command.resolve(
         FetchManagedPoll,
-        Message.LoadedPoll({
+        Message.SucceededFetchManagedPoll({
           ...poll,
           roster: [...poll.roster, { id: 'c', name: 'Cleo', responded: false }],
         }),
@@ -215,7 +221,7 @@ describe('roster', () => {
       given(ready()),
       message(Message.ClickedRename({ id: 'a' })),
       model((current) => {
-        expect(Option.getOrNull(readyOf(current).renaming)).toMatchObject({
+        expect(Option.getOrNull(readyOf(current).maybeRenaming)).toMatchObject({
           id: 'a',
           value: 'Ana',
         });
@@ -225,7 +231,7 @@ describe('roster', () => {
       Command.resolve(RenameName, Message.SucceededRenameName()),
       Command.resolve(
         FetchManagedPoll,
-        Message.LoadedPoll({
+        Message.SucceededFetchManagedPoll({
           ...poll,
           roster: [
             { id: 'a', name: 'Anabel', responded: true },
@@ -234,7 +240,7 @@ describe('roster', () => {
         }),
       ),
       model((current) => {
-        expect(Option.isNone(readyOf(current).renaming)).toBe(true);
+        expect(Option.isNone(readyOf(current).maybeRenaming)).toBe(true);
         expect(readyOf(current).roster[0]).toEqual({ id: 'a', name: 'Anabel', responded: true });
       }),
     );
@@ -247,7 +253,10 @@ describe('roster', () => {
       message(Message.ClickedRemoveName({ id: 'b' })),
       Command.expectHas(RemoveName),
       Command.resolve(RemoveName, Message.SucceededRemoveName()),
-      Command.resolve(FetchManagedPoll, Message.LoadedPoll({ ...poll, roster: [poll.roster[0]!] })),
+      Command.resolve(
+        FetchManagedPoll,
+        Message.SucceededFetchManagedPoll({ ...poll, roster: [poll.roster[0]!] }),
+      ),
       model((current) => expect(readyOf(current).roster).toHaveLength(1)),
     );
   });
@@ -259,14 +268,14 @@ describe('roster', () => {
       message(Message.ClickedRemoveName({ id: 'a' })),
       Command.expectNone(),
       model((current) => {
-        expect(Option.getOrNull(readyOf(current).confirmingRemoval)).toBe('a');
+        expect(Option.getOrNull(readyOf(current).maybeRemovalToConfirm)).toBe('a');
       }),
       message(Message.ClickedConfirmRemoveName()),
       Command.resolve(
         RemoveName({ code: 'abc234', key: 's3cret', id: 'a' }),
-        Message.FailedAction(),
+        Message.FailedRemoveName(),
       ),
-      model((current) => expect(Option.isNone(readyOf(current).confirmingRemoval)).toBe(true)),
+      model((current) => expect(Option.isNone(readyOf(current).maybeRemovalToConfirm)).toBe(true)),
     );
   });
 
@@ -277,7 +286,7 @@ describe('roster', () => {
       message(Message.ClickedRemoveName({ id: 'a' })),
       message(Message.ClickedCancelRemoveName()),
       Command.expectNone(),
-      model((current) => expect(Option.isNone(readyOf(current).confirmingRemoval)).toBe(true)),
+      model((current) => expect(Option.isNone(readyOf(current).maybeRemovalToConfirm)).toBe(true)),
     );
   });
 });
@@ -297,13 +306,13 @@ describe('reading a response', () => {
       message(Message.ClickedOpenResponse({ id: 'a' })),
       Command.resolve(
         LoadManagedResponse,
-        Message.LoadedResponse({ id: 'a', response: Option.some(response) }),
+        Message.SucceededLoadManagedResponse({ id: 'a', maybeResponse: Option.some(response) }),
       ),
       model((current) => {
-        expect(Option.getOrNull(readyOf(current).response)).toMatchObject({
+        expect(Option.getOrNull(readyOf(current).maybeOpenResponse)).toMatchObject({
           _tag: 'Shown',
           entry: { id: 'a' },
-          response: Option.some(response),
+          maybeResponse: Option.some(response),
         });
       }),
     );
@@ -316,15 +325,15 @@ describe('reading a response', () => {
       message(Message.ClickedOpenResponse({ id: 'a' })),
       Command.resolve(
         LoadManagedResponse,
-        Message.LoadedResponse({ id: 'a', response: Option.some(response) }),
+        Message.SucceededLoadManagedResponse({ id: 'a', maybeResponse: Option.some(response) }),
       ),
       message(Message.ClickedDeleteResponse()),
       Command.expectNone(),
       message(Message.ClickedConfirmDeleteResponse()),
-      Command.resolve(DeleteManagedResponse, Message.SucceededDeleteResponse()),
+      Command.resolve(DeleteManagedResponse, Message.SucceededDeleteManagedResponse()),
       Command.resolve(
         FetchManagedPoll,
-        Message.LoadedPoll({
+        Message.SucceededFetchManagedPoll({
           ...poll,
           responseCount: 0,
           roster: [
@@ -334,7 +343,7 @@ describe('reading a response', () => {
         }),
       ),
       model((current) => {
-        expect(Option.isNone(readyOf(current).response)).toBe(true);
+        expect(Option.isNone(readyOf(current).maybeOpenResponse)).toBe(true);
         expect(readyOf(current).responseCount).toBe(0);
       }),
     );
@@ -353,7 +362,7 @@ describe('deleting the poll', () => {
       message(Message.ClickedDeletePoll()),
       Command.expectNone(),
       message(Message.ClickedConfirmDeletePoll()),
-      Command.resolve(DeleteManagedPoll, Message.SucceededDeletePoll()),
+      Command.resolve(DeleteManagedPoll, Message.SucceededDeleteManagedPoll()),
       model((current) => expect(current.load._tag).toBe('Deleted')),
     );
   });
@@ -389,7 +398,7 @@ describe('the date the poll deletes itself', () => {
       model((current) => {
         expect(readyOf(current).deletesAt).toBe(poll.deletesAt);
       }),
-      message(Message.LoadedPoll({ ...poll, deletesAt: later })),
+      message(Message.SucceededFetchManagedPoll({ ...poll, deletesAt: later })),
       model((current) => {
         expect(readyOf(current).deletesAt).toBe(later);
       }),
@@ -437,7 +446,7 @@ describe('slot rules', () => {
           key: 's3cret',
           slotRules: [{ _tag: 'Disable', from: 216, to: 216 }],
         }),
-        Message.SucceededSaveRules({
+        Message.SucceededSaveSlotRules({
           slotRules: [
             { rule: { _tag: 'Disable', from: 216, to: 216, addedAt: 5_000 }, answeredBefore: 0 },
           ],
@@ -460,7 +469,7 @@ describe('slot rules', () => {
       message(Message.SubmittedRules()),
       Command.resolve(
         SaveSlotRules,
-        Message.RejectedSaveRules({ problems: [{ _tag: 'NoteTimeInsideRange', position: 0 }] }),
+        Message.RejectedSaveSlotRules({ problems: [{ _tag: 'NoteTimeInsideRange', position: 0 }] }),
       ),
       model((current) => {
         expect(readyOf(current).rulesStatus).toEqual({
@@ -483,7 +492,12 @@ describe('slot rules', () => {
       update,
       given(ready()),
       message(Message.GotRulesMessage({ message: SlotRulesEditorMessage.ClickedAddRule() })),
-      message(Message.LoadedPoll({ ...poll, slotRules: [{ rule: noteRule, answeredBefore: 1 }] })),
+      message(
+        Message.SucceededFetchManagedPoll({
+          ...poll,
+          slotRules: [{ rule: noteRule, answeredBefore: 1 }],
+        }),
+      ),
       model((current) => {
         expect(readyOf(current).rules).toHaveLength(1);
         expect(readyOf(current).savedRules).toEqual([{ rule: noteRule, answeredBefore: 1 }]);

@@ -115,7 +115,7 @@ describe('the roster picker', () => {
         LoadResponse,
         Message.SucceededLoadResponse({
           entryId: 'b',
-          response: Option.some({ rows: seed.rows, timeZone: 'Europe/Lisbon' }),
+          maybeResponse: Option.some({ rows: seed.rows, timeZone: 'Europe/Lisbon' }),
           deviceTimeZone: 'Europe/Lisbon',
           now: NOW,
         }),

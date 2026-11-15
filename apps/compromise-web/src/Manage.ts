@@ -1,26 +1,18 @@
-import {
-  CompromiseApi,
-  ManagedResponse,
-  ManagedSlotRule,
-  managementKeyHeader,
-  RosterEntry,
-} from '@dawn.academy/compromise/Api';
+import { ManagedResponse, ManagedSlotRule, RosterEntry } from '@dawn.academy/compromise/Api';
 import { formatTime } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem } from '@dawn.academy/compromise/PollInput';
 import { matchStoredRules, SlotRuleInput, withoutTime } from '@dawn.academy/compromise/SlotRules';
 import { Array, Effect, Option, Schema } from 'effect';
-import * as HttpApiClient from 'effect/http-api/HttpApiClient';
-import * as HttpClient from 'effect/http/HttpClient';
-import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import { Command, Http } from 'foldkit';
 import type { Update } from 'foldkit';
 import type { Html, HtmlBuilder } from 'foldkit/html';
 import { defineMessageUnion } from 'foldkit/message';
 import { defineTaggedUnion } from 'foldkit/schema';
-import { modifyFields } from 'foldkit/struct';
+import { makeModifyFieldsFor, modifyFields } from 'foldkit/struct';
 import { defineView } from 'foldkit/submodel';
 
 import { catalogues, type Language, type Messages } from './Catalogue';
+import { managementClient, ManagementFailure } from './Client';
 import { pollRouter, manageRouter, homeRouter } from './route';
 import {
   buttonStyle,
@@ -40,7 +32,7 @@ import * as SlotRulesEditor from './SlotRulesEditor';
  * section of the view and its own group of Messages, so another section (the results) can sit
  * beside them without touching these.
  *
- * Every request carries the management key, in `managementKeyHeader`: the server keeps no sessions.
+ * Every request carries the management key: the server keeps no sessions.
  */
 
 // MODEL
@@ -55,15 +47,28 @@ const FormStatus = defineTaggedUnion({
 });
 type FormStatus = typeof FormStatus.Type;
 
+/** Whether a step that cannot be undone is waiting for the poll creator to confirm it. */
+const Confirmation = defineTaggedUnion({
+  Idle: {},
+  Asking: {},
+});
+type Confirmation = typeof Confirmation.Type;
+
+/** How the last action that has no form of its own went. */
+const ActionOutcome = defineTaggedUnion({
+  None: {},
+  Failed: {},
+});
+
 /** The response the poll creator opened, for one name. */
 const OpenResponse = defineTaggedUnion({
   Loading: { entry: RosterEntry },
   LoadFailed: { entry: RosterEntry },
-  /** `response` is none when the name has not responded. */
+  /** `maybeResponse` is none when the name has not responded. */
   Shown: {
     entry: RosterEntry,
-    response: Schema.Option(ManagedResponse),
-    confirmingDelete: Schema.Boolean,
+    maybeResponse: Schema.Option(ManagedResponse),
+    deletion: Confirmation,
   },
 });
 type OpenResponse = typeof OpenResponse.Type;
@@ -95,19 +100,18 @@ const Ready = Schema.Struct({
   rules: Schema.Array(SlotRuleInput),
   rulesStatus: FormStatus,
   newName: Schema.Struct({ value: Schema.String, status: FormStatus }),
-  renaming: Schema.Option(Renaming),
+  maybeRenaming: Schema.Option(Renaming),
   /** The id of a name with a response that is waiting for the poll creator to confirm its removal. */
-  confirmingRemoval: Schema.Option(Schema.String),
-  response: Schema.Option(OpenResponse),
-  confirmingPollDeletion: Schema.Boolean,
-  /** Set when an action that has no form of its own did not go through. */
-  actionFailed: Schema.Boolean,
+  maybeRemovalToConfirm: Schema.Option(Schema.String),
+  maybeOpenResponse: Schema.Option(OpenResponse),
+  pollDeletion: Confirmation,
+  lastAction: ActionOutcome,
 });
 type Ready = typeof Ready.Type;
 
 const Load = defineTaggedUnion({
   Loading: {},
-  Failed: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
+  Failed: { reason: ManagementFailure },
   Ready: { ready: Ready },
   /** The poll was deleted from here. */
   Deleted: {},
@@ -124,7 +128,7 @@ export type Model = typeof Model.Type;
 // MESSAGE
 
 export const Message = defineMessageUnion({
-  LoadedPoll: {
+  SucceededFetchManagedPoll: {
     allianceName: Schema.String,
     pin: Schema.String,
     closed: Schema.Boolean,
@@ -133,8 +137,7 @@ export const Message = defineMessageUnion({
     deletesAt: Schema.Number,
     slotRules: Schema.Array(ManagedSlotRule),
   },
-  FailedLoadPoll: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
-  FailedAction: {},
+  FailedFetchManagedPoll: { reason: ManagementFailure },
 
   UpdatedAllianceName: { value: Schema.String },
   UpdatedPin: { value: Schema.String },
@@ -145,12 +148,13 @@ export const Message = defineMessageUnion({
 
   GotRulesMessage: { message: SlotRulesEditor.Message },
   SubmittedRules: {},
-  SucceededSaveRules: { slotRules: Schema.Array(ManagedSlotRule) },
-  RejectedSaveRules: { problems: Schema.Array(PollInputProblem) },
-  FailedSaveRules: {},
+  SucceededSaveSlotRules: { slotRules: Schema.Array(ManagedSlotRule) },
+  RejectedSaveSlotRules: { problems: Schema.Array(PollInputProblem) },
+  FailedSaveSlotRules: {},
 
   ClickedSetClosed: { closed: Schema.Boolean },
   SucceededSetClosed: {},
+  FailedSetClosed: {},
 
   UpdatedNewName: { value: Schema.String },
   SubmittedNewName: {},
@@ -168,49 +172,49 @@ export const Message = defineMessageUnion({
   ClickedConfirmRemoveName: {},
   ClickedCancelRemoveName: {},
   SucceededRemoveName: {},
+  FailedRemoveName: {},
 
   ClickedOpenResponse: { id: Schema.String },
-  LoadedResponse: { id: Schema.String, response: Schema.Option(ManagedResponse) },
-  FailedLoadResponse: { id: Schema.String },
+  SucceededLoadManagedResponse: {
+    id: Schema.String,
+    maybeResponse: Schema.Option(ManagedResponse),
+  },
+  FailedLoadManagedResponse: { id: Schema.String },
   ClickedCloseResponse: {},
   ClickedDeleteResponse: {},
   ClickedConfirmDeleteResponse: {},
   ClickedCancelDeleteResponse: {},
-  SucceededDeleteResponse: {},
+  SucceededDeleteManagedResponse: {},
+  FailedDeleteManagedResponse: {},
 
   ClickedDeletePoll: {},
   ClickedConfirmDeletePoll: {},
   ClickedCancelDeletePoll: {},
-  SucceededDeletePoll: {},
+  SucceededDeleteManagedPoll: {},
+  FailedDeleteManagedPoll: {},
 });
 export type Message = typeof Message.Type;
 
 // COMMAND
 
-/** The same client the player screens use, except that it carries the management key. */
-const managementClient = (key: string) =>
-  HttpApiClient.make(CompromiseApi, {
-    transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(managementKeyHeader, key)),
-  });
-
-const sendFailed = Effect.catchCause(() => Effect.succeed(Message.FailedAction()));
-
 export const FetchManagedPoll = Command.define('FetchManagedPoll', {
   args: { code: Schema.String, key: Schema.String },
-  messages: [Message.LoadedPoll, Message.FailedLoadPoll],
+  messages: [Message.SucceededFetchManagedPoll, Message.FailedFetchManagedPoll],
   execute: ({ code, key }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       const poll = yield* client.management.getManagedPoll({ params: { code } });
-      return Message.LoadedPoll(poll);
+      return Message.SucceededFetchManagedPoll(poll);
     }).pipe(
       Effect.catchTag('WrongPin', () =>
-        Effect.succeed(Message.FailedLoadPoll({ reason: 'WrongKey' })),
+        Effect.succeed(Message.FailedFetchManagedPoll({ reason: 'WrongKey' })),
       ),
       Effect.catchTag('PollNotFound', () =>
-        Effect.succeed(Message.FailedLoadPoll({ reason: 'NoSuchPoll' })),
+        Effect.succeed(Message.FailedFetchManagedPoll({ reason: 'NoSuchPoll' })),
       ),
-      Effect.catchCause(() => Effect.succeed(Message.FailedLoadPoll({ reason: 'Unavailable' }))),
+      Effect.catchCause(() =>
+        Effect.succeed(Message.FailedFetchManagedPoll({ reason: 'Unavailable' })),
+      ),
       Effect.provide(Http.layer),
     ),
 });
@@ -243,18 +247,25 @@ export const SaveSettings = Command.define('SaveSettings', {
 
 export const SetClosed = Command.define('SetClosed', {
   args: { code: Schema.String, key: Schema.String, closed: Schema.Boolean },
-  messages: [Message.SucceededSetClosed, Message.FailedAction],
+  messages: [Message.SucceededSetClosed, Message.FailedSetClosed],
   execute: ({ code, key, closed }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       yield* client.management.setClosed({ params: { code }, payload: { closed } });
       return Message.SucceededSetClosed();
-    }).pipe(sendFailed, Effect.provide(Http.layer)),
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedSetClosed())),
+      Effect.provide(Http.layer),
+    ),
 });
 
 export const SaveSlotRules = Command.define('SaveSlotRules', {
   args: { code: Schema.String, key: Schema.String, slotRules: Schema.Array(SlotRuleInput) },
-  messages: [Message.SucceededSaveRules, Message.RejectedSaveRules, Message.FailedSaveRules],
+  messages: [
+    Message.SucceededSaveSlotRules,
+    Message.RejectedSaveSlotRules,
+    Message.FailedSaveSlotRules,
+  ],
   execute: ({ code, key, slotRules }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
@@ -262,12 +273,12 @@ export const SaveSlotRules = Command.define('SaveSlotRules', {
         params: { code },
         payload: { slotRules },
       });
-      return Message.SucceededSaveRules({ slotRules: saved.slotRules });
+      return Message.SucceededSaveSlotRules({ slotRules: saved.slotRules });
     }).pipe(
       Effect.catchTag('InvalidPollInput', ({ problems }) =>
-        Effect.succeed(Message.RejectedSaveRules({ problems })),
+        Effect.succeed(Message.RejectedSaveSlotRules({ problems })),
       ),
-      Effect.catchCause(() => Effect.succeed(Message.FailedSaveRules())),
+      Effect.catchCause(() => Effect.succeed(Message.FailedSaveSlotRules())),
       Effect.provide(Http.layer),
     ),
 });
@@ -308,51 +319,63 @@ export const RenameName = Command.define('RenameName', {
 
 export const RemoveName = Command.define('RemoveName', {
   args: { code: Schema.String, key: Schema.String, id: Schema.String },
-  messages: [Message.SucceededRemoveName, Message.FailedAction],
+  messages: [Message.SucceededRemoveName, Message.FailedRemoveName],
   execute: ({ code, key, id }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       yield* client.management.removeName({ params: { code, entryId: id } });
       return Message.SucceededRemoveName();
-    }).pipe(sendFailed, Effect.provide(Http.layer)),
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedRemoveName())),
+      Effect.provide(Http.layer),
+    ),
 });
 
 export const LoadManagedResponse = Command.define('LoadManagedResponse', {
   args: { code: Schema.String, key: Schema.String, id: Schema.String },
-  messages: [Message.LoadedResponse, Message.FailedLoadResponse],
+  messages: [Message.SucceededLoadManagedResponse, Message.FailedLoadManagedResponse],
   execute: ({ code, key, id }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       const { response } = yield* client.management.getManagedResponse({
         params: { code, entryId: id },
       });
-      return Message.LoadedResponse({ id, response: Option.fromNullishOr(response) });
+      return Message.SucceededLoadManagedResponse({
+        id,
+        maybeResponse: Option.fromNullishOr(response),
+      });
     }).pipe(
-      Effect.catchCause(() => Effect.succeed(Message.FailedLoadResponse({ id }))),
+      Effect.catchCause(() => Effect.succeed(Message.FailedLoadManagedResponse({ id }))),
       Effect.provide(Http.layer),
     ),
 });
 
 export const DeleteManagedResponse = Command.define('DeleteManagedResponse', {
   args: { code: Schema.String, key: Schema.String, id: Schema.String },
-  messages: [Message.SucceededDeleteResponse, Message.FailedAction],
+  messages: [Message.SucceededDeleteManagedResponse, Message.FailedDeleteManagedResponse],
   execute: ({ code, key, id }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       yield* client.management.deleteResponse({ params: { code, entryId: id } });
-      return Message.SucceededDeleteResponse();
-    }).pipe(sendFailed, Effect.provide(Http.layer)),
+      return Message.SucceededDeleteManagedResponse();
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedDeleteManagedResponse())),
+      Effect.provide(Http.layer),
+    ),
 });
 
 export const DeleteManagedPoll = Command.define('DeleteManagedPoll', {
   args: { code: Schema.String, key: Schema.String },
-  messages: [Message.SucceededDeletePoll, Message.FailedAction],
+  messages: [Message.SucceededDeleteManagedPoll, Message.FailedDeleteManagedPoll],
   execute: ({ code, key }) =>
     Effect.gen(function* () {
       const client = yield* managementClient(key);
       yield* client.management.deletePoll({ params: { code } });
-      return Message.SucceededDeletePoll();
-    }).pipe(sendFailed, Effect.provide(Http.layer)),
+      return Message.SucceededDeleteManagedPoll();
+    }).pipe(
+      Effect.catchCause(() => Effect.succeed(Message.FailedDeleteManagedPoll())),
+      Effect.provide(Http.layer),
+    ),
 });
 
 // INIT
@@ -364,27 +387,38 @@ export const init = (code: string, key: string): Update.Return<Model, Message> =
 
 // UPDATE
 
-const readyFrom = (poll: {
-  allianceName: string;
-  pin: string;
-  closed: boolean;
-  roster: ReadonlyArray<RosterEntry>;
-  responseCount: number;
-  deletesAt: number;
-  slotRules: ReadonlyArray<ManagedSlotRule>;
-}): Ready => ({
-  ...poll,
+type ManagedPoll = Omit<typeof Message.SucceededFetchManagedPoll.Type, '_tag'>;
+
+const readyFrom = (poll: ManagedPoll): Ready => ({
+  allianceName: poll.allianceName,
+  pin: poll.pin,
+  closed: poll.closed,
+  roster: poll.roster,
+  responseCount: poll.responseCount,
+  deletesAt: poll.deletesAt,
   savedRules: poll.slotRules,
-  rules: poll.slotRules.map(({ rule }) => withoutTime(rule)),
+  rules: Array.map(poll.slotRules, ({ rule }) => withoutTime(rule)),
   rulesStatus: FormStatus.Idle(),
   settings: { allianceName: poll.allianceName, pin: poll.pin, status: FormStatus.Idle() },
   newName: { value: '', status: FormStatus.Idle() },
-  renaming: Option.none(),
-  confirmingRemoval: Option.none(),
-  response: Option.none(),
-  confirmingPollDeletion: false,
-  actionFailed: false,
+  maybeRenaming: Option.none(),
+  maybeRemovalToConfirm: Option.none(),
+  maybeOpenResponse: Option.none(),
+  pollDeletion: Confirmation.Idle(),
+  lastAction: ActionOutcome.None(),
 });
+
+/** What a refresh brings in. Everything the poll creator is typing and doing stays. */
+const refreshed = (ready: Ready, poll: ManagedPoll): Ready =>
+  modifyFields(ready, {
+    allianceName: () => poll.allianceName,
+    pin: () => poll.pin,
+    closed: () => poll.closed,
+    roster: () => poll.roster,
+    responseCount: () => poll.responseCount,
+    deletesAt: () => poll.deletesAt,
+    savedRules: () => poll.slotRules,
+  });
 
 const setReady = (model: Model, ready: Ready): Model =>
   modifyFields(model, { load: () => Load.Ready({ ready }) });
@@ -413,45 +447,62 @@ const refetch = (model: Model) => FetchManagedPoll({ code: model.code, key: mode
 
 /** A change that went through: the forms that sent it are done, and the poll is read again. */
 const reread = (model: Model, f: (ready: Ready) => Ready): Update.Return<Model, Message> => ({
-  model: onReady(model, (ready) => f({ ...ready, actionFailed: false })),
+  model: onReady(model, (ready) =>
+    f(modifyFields(ready, { lastAction: () => ActionOutcome.None() })),
+  ),
   commands: [refetch(model)],
 });
 
 const failedAction = (model: Model): Model =>
-  onReady(model, (ready) => ({ ...ready, actionFailed: true }));
+  onReady(model, (ready) => modifyFields(ready, { lastAction: () => ActionOutcome.Failed() }));
+
+const modifyStatus = makeModifyFieldsFor<{ status: FormStatus }>();
 
 /** The form a status belongs to is done, whatever the status was. */
-const withStatus = <T extends { readonly status: FormStatus }>(form: T, status: FormStatus): T => ({
-  ...form,
-  status,
-});
+const withStatus = <T extends { readonly status: FormStatus }>(form: T, status: FormStatus): T =>
+  modifyStatus(form, { status: () => status });
+
+const setSettingsStatus = (model: Model, status: FormStatus): Model =>
+  onReady(model, (ready) =>
+    modifyFields(ready, { settings: (settings) => withStatus(settings, status) }),
+  );
+
+const setRulesStatus = (model: Model, status: FormStatus): Model =>
+  onReady(model, (ready) => modifyFields(ready, { rulesStatus: () => status }));
+
+const setNewNameStatus = (model: Model, status: FormStatus): Model =>
+  onReady(model, (ready) =>
+    modifyFields(ready, { newName: (newName) => withStatus(newName, status) }),
+  );
+
+const setRenamingStatus = (model: Model, status: FormStatus): Model =>
+  onReady(model, (ready) =>
+    modifyFields(ready, {
+      maybeRenaming: (maybeRenaming) =>
+        Option.map(maybeRenaming, (renaming) => withStatus(renaming, status)),
+    }),
+  );
+
+const setOpenResponse = (model: Model, maybeOpenResponse: Option.Option<OpenResponse>): Model =>
+  onReady(model, (ready) => modifyFields(ready, { maybeOpenResponse: () => maybeOpenResponse }));
+
+const findEntry = (ready: Ready, id: string): Option.Option<RosterEntry> =>
+  Array.findFirst(ready.roster, (entry) => entry.id === id);
 
 export const update = (model: Model, message: Message): Update.Return<Model, Message> =>
   Message.match<Update.Return<Model, Message>>(message, {
-    LoadedPoll: (poll) =>
+    SucceededFetchManagedPoll: (poll) =>
       Load.match<Update.Return<Model, Message>>(model.load, {
         Loading: () => ({ model: setReady(model, readyFrom(poll)) }),
         Failed: () => ({ model: setReady(model, readyFrom(poll)) }),
-        // A refresh keeps what the poll creator is typing and doing.
-        Ready: ({ ready }) => ({
-          model: setReady(model, {
-            ...ready,
-            allianceName: poll.allianceName,
-            pin: poll.pin,
-            closed: poll.closed,
-            roster: poll.roster,
-            responseCount: poll.responseCount,
-            deletesAt: poll.deletesAt,
-            savedRules: poll.slotRules,
-          }),
-        }),
+        Ready: ({ ready }) => ({ model: setReady(model, refreshed(ready, poll)) }),
         Deleted: () => ({ model }),
       }),
-    FailedLoadPoll: ({ reason }) => ({
-      // A refresh that fails leaves a poll on screen as it was.
+    FailedFetchManagedPoll: ({ reason }) => ({
       model: Load.match(model.load, {
         Loading: () => modifyFields(model, { load: () => Load.Failed({ reason }) }),
         Failed: () => modifyFields(model, { load: () => Load.Failed({ reason }) }),
+        // NOTE: A refresh that fails for want of the server leaves the poll on screen as it was.
         Ready: () =>
           reason === 'NoSuchPoll' || reason === 'WrongKey'
             ? modifyFields(model, { load: () => Load.Failed({ reason }) })
@@ -459,29 +510,32 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
         Deleted: () => model,
       }),
     }),
-    FailedAction: () => ({ model: failedAction(model) }),
 
     UpdatedAllianceName: ({ value }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        settings: { ...ready.settings, allianceName: value, status: FormStatus.Idle() },
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          settings: (settings) =>
+            modifyFields(settings, {
+              allianceName: () => value,
+              status: () => FormStatus.Idle(),
+            }),
+        }),
+      ),
     }),
     UpdatedPin: ({ value }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        settings: { ...ready.settings, pin: value, status: FormStatus.Idle() },
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          settings: (settings) =>
+            modifyFields(settings, { pin: () => value, status: () => FormStatus.Idle() }),
+        }),
+      ),
     }),
     SubmittedSettings: () =>
       withReady(model, (ready) =>
         ready.settings.status._tag === 'Saving'
           ? { model }
           : {
-              model: onReady(model, (current) => ({
-                ...current,
-                settings: withStatus(current.settings, FormStatus.Saving()),
-              })),
+              model: setSettingsStatus(model, FormStatus.Saving()),
               commands: [
                 SaveSettings({
                   code: model.code,
@@ -493,129 +547,110 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
             },
       ),
     SucceededSaveSettings: () =>
-      reread(model, (ready) => ({
-        ...ready,
-        settings: withStatus(ready.settings, FormStatus.Saved()),
-      })),
+      reread(model, (ready) =>
+        modifyFields(ready, {
+          settings: (settings) => withStatus(settings, FormStatus.Saved()),
+        }),
+      ),
     RejectedSaveSettings: ({ problems }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        settings: withStatus(ready.settings, FormStatus.Rejected({ problems })),
-      })),
+      model: setSettingsStatus(model, FormStatus.Rejected({ problems })),
     }),
-    FailedSaveSettings: () => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        settings: withStatus(ready.settings, FormStatus.Failed()),
-      })),
-    }),
+    FailedSaveSettings: () => ({ model: setSettingsStatus(model, FormStatus.Failed()) }),
 
     GotRulesMessage: ({ message: editorMessage }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        rules: SlotRulesEditor.update(ready.rules, editorMessage),
-        rulesStatus: FormStatus.Idle(),
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          rules: (rules) => SlotRulesEditor.update(rules, editorMessage),
+          rulesStatus: () => FormStatus.Idle(),
+        }),
+      ),
     }),
     SubmittedRules: () =>
       withReady(model, (ready) =>
         ready.rulesStatus._tag === 'Saving'
           ? { model }
           : {
-              model: setReady(model, { ...ready, rulesStatus: FormStatus.Saving() }),
+              model: setRulesStatus(model, FormStatus.Saving()),
               commands: [
                 SaveSlotRules({ code: model.code, key: model.key, slotRules: ready.rules }),
               ],
             },
       ),
-    SucceededSaveRules: ({ slotRules }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        savedRules: slotRules,
-        rulesStatus: FormStatus.Saved(),
-      })),
+    SucceededSaveSlotRules: ({ slotRules }) => ({
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          savedRules: () => slotRules,
+          rulesStatus: () => FormStatus.Saved(),
+        }),
+      ),
     }),
-    RejectedSaveRules: ({ problems }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        rulesStatus: FormStatus.Rejected({ problems }),
-      })),
+    RejectedSaveSlotRules: ({ problems }) => ({
+      model: setRulesStatus(model, FormStatus.Rejected({ problems })),
     }),
-    FailedSaveRules: () => ({
-      model: onReady(model, (ready) => ({ ...ready, rulesStatus: FormStatus.Failed() })),
-    }),
+    FailedSaveSlotRules: () => ({ model: setRulesStatus(model, FormStatus.Failed()) }),
 
     ClickedSetClosed: ({ closed }) => ({
-      model: onReady(model, (ready) => ({ ...ready, actionFailed: false })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, { lastAction: () => ActionOutcome.None() }),
+      ),
       commands: [SetClosed({ code: model.code, key: model.key, closed })],
     }),
     SucceededSetClosed: () => reread(model, (ready) => ready),
+    FailedSetClosed: () => ({ model: failedAction(model) }),
 
     UpdatedNewName: ({ value }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        newName: { value, status: FormStatus.Idle() },
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, { newName: () => ({ value, status: FormStatus.Idle() }) }),
+      ),
     }),
     SubmittedNewName: () =>
       withReady(model, (ready) =>
         ready.newName.status._tag === 'Saving'
           ? { model }
           : {
-              model: onReady(model, (current) => ({
-                ...current,
-                newName: withStatus(current.newName, FormStatus.Saving()),
-              })),
+              model: setNewNameStatus(model, FormStatus.Saving()),
               commands: [AddName({ code: model.code, key: model.key, name: ready.newName.value })],
             },
       ),
     SucceededAddName: () =>
-      reread(model, (ready) => ({ ...ready, newName: { value: '', status: FormStatus.Saved() } })),
+      reread(model, (ready) =>
+        modifyFields(ready, { newName: () => ({ value: '', status: FormStatus.Saved() }) }),
+      ),
     RejectedAddName: ({ problems }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        newName: withStatus(ready.newName, FormStatus.Rejected({ problems })),
-      })),
+      model: setNewNameStatus(model, FormStatus.Rejected({ problems })),
     }),
-    FailedAddName: () => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        newName: withStatus(ready.newName, FormStatus.Failed()),
-      })),
-    }),
+    FailedAddName: () => ({ model: setNewNameStatus(model, FormStatus.Failed()) }),
     ClickedRename: ({ id }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        renaming: Option.map(
-          Array.findFirst(ready.roster, (entry) => entry.id === id),
-          (entry) => ({ id, value: entry.name, status: FormStatus.Idle() }),
-        ),
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          maybeRenaming: () =>
+            Option.map(findEntry(ready, id), (entry) => ({
+              id,
+              value: entry.name,
+              status: FormStatus.Idle(),
+            })),
+        }),
+      ),
     }),
     UpdatedRenameValue: ({ value }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        renaming: Option.map(ready.renaming, (renaming) => ({
-          ...renaming,
-          value,
-          status: FormStatus.Idle(),
-        })),
-      })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, {
+          maybeRenaming: (maybeRenaming) =>
+            Option.map(maybeRenaming, (renaming) =>
+              modifyFields(renaming, { value: () => value, status: () => FormStatus.Idle() }),
+            ),
+        }),
+      ),
     }),
     SubmittedRename: () =>
       withReady(model, (ready) =>
-        Option.match(ready.renaming, {
+        Option.match(ready.maybeRenaming, {
           onNone: () => ({ model }),
           onSome: (renaming) =>
             renaming.status._tag === 'Saving'
               ? { model }
               : {
-                  model: onReady(model, (current) => ({
-                    ...current,
-                    renaming: Option.map(current.renaming, (open) =>
-                      withStatus(open, FormStatus.Saving()),
-                    ),
-                  })),
+                  model: setRenamingStatus(model, FormStatus.Saving()),
                   commands: [
                     RenameName({
                       code: model.code,
@@ -628,106 +663,92 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
         }),
       ),
     ClickedCancelRename: () => ({
-      model: onReady(model, (ready) => ({ ...ready, renaming: Option.none() })),
+      model: onReady(model, (ready) => modifyFields(ready, { maybeRenaming: () => Option.none() })),
     }),
-    SucceededRenameName: () => reread(model, (ready) => ({ ...ready, renaming: Option.none() })),
+    SucceededRenameName: () =>
+      reread(model, (ready) => modifyFields(ready, { maybeRenaming: () => Option.none() })),
     RejectedRenameName: ({ problems }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        renaming: Option.map(ready.renaming, (open) =>
-          withStatus(open, FormStatus.Rejected({ problems })),
-        ),
-      })),
+      model: setRenamingStatus(model, FormStatus.Rejected({ problems })),
     }),
-    FailedRenameName: () => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        renaming: Option.map(ready.renaming, (open) => withStatus(open, FormStatus.Failed())),
-      })),
-    }),
+    FailedRenameName: () => ({ model: setRenamingStatus(model, FormStatus.Failed()) }),
     ClickedRemoveName: ({ id }) =>
       withReady(model, (ready) =>
-        Option.match(
-          Array.findFirst(ready.roster, (entry) => entry.id === id),
-          {
-            onNone: () => ({ model }),
-            // A name with a response is only removed after a confirmation: its response goes too.
-            onSome: (entry) =>
-              entry.responded
-                ? {
-                    model: setReady(model, { ...ready, confirmingRemoval: Option.some(id) }),
-                  }
-                : { model, commands: [RemoveName({ code: model.code, key: model.key, id })] },
-          },
-        ),
+        Option.match(findEntry(ready, id), {
+          onNone: () => ({ model }),
+          // NOTE: A name with a response is removed only once the poll creator confirms: its
+          // response goes with it.
+          onSome: (entry) =>
+            entry.responded
+              ? {
+                  model: setReady(
+                    model,
+                    modifyFields(ready, { maybeRemovalToConfirm: () => Option.some(id) }),
+                  ),
+                }
+              : { model, commands: [RemoveName({ code: model.code, key: model.key, id })] },
+        }),
       ),
     ClickedConfirmRemoveName: () =>
       withReady(model, (ready) =>
-        Option.match(ready.confirmingRemoval, {
+        Option.match(ready.maybeRemovalToConfirm, {
           onNone: () => ({ model }),
           onSome: (id) => ({
-            model: setReady(model, { ...ready, confirmingRemoval: Option.none() }),
+            model: setReady(
+              model,
+              modifyFields(ready, { maybeRemovalToConfirm: () => Option.none() }),
+            ),
             commands: [RemoveName({ code: model.code, key: model.key, id })],
           }),
         }),
       ),
     ClickedCancelRemoveName: () => ({
-      model: onReady(model, (ready) => ({ ...ready, confirmingRemoval: Option.none() })),
+      model: onReady(model, (ready) =>
+        modifyFields(ready, { maybeRemovalToConfirm: () => Option.none() }),
+      ),
     }),
     SucceededRemoveName: () =>
-      reread(model, (ready) => ({
-        ...ready,
-        // The name is gone, and so is whatever was open for it.
-        response: Option.none(),
-        renaming: Option.none(),
-      })),
+      reread(model, (ready) =>
+        modifyFields(ready, {
+          maybeOpenResponse: () => Option.none(),
+          maybeRenaming: () => Option.none(),
+        }),
+      ),
+    FailedRemoveName: () => ({ model: failedAction(model) }),
 
     ClickedOpenResponse: ({ id }) =>
       withReady(model, (ready) =>
-        Option.match(
-          Array.findFirst(ready.roster, (entry) => entry.id === id),
-          {
-            onNone: () => ({ model }),
-            onSome: (entry) => ({
-              model: setReady(model, {
-                ...ready,
-                response: Option.some(OpenResponse.Loading({ entry })),
-              }),
-              commands: [LoadManagedResponse({ code: model.code, key: model.key, id })],
-            }),
-          },
-        ),
+        Option.match(findEntry(ready, id), {
+          onNone: () => ({ model }),
+          onSome: (entry) => ({
+            model: setOpenResponse(model, Option.some(OpenResponse.Loading({ entry }))),
+            commands: [LoadManagedResponse({ code: model.code, key: model.key, id })],
+          }),
+        }),
       ),
-    LoadedResponse: ({ id, response }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        response: Option.map(ready.response, (open) =>
-          openEntryId(open) === id
-            ? OpenResponse.Shown({
-                entry: openEntry(open),
-                response,
-                confirmingDelete: false,
-              })
-            : open,
-        ),
-      })),
+    SucceededLoadManagedResponse: ({ id, maybeResponse }) => ({
+      model: onOpenResponse(model, id, (open) =>
+        OpenResponse.Shown({
+          entry: openEntry(open),
+          maybeResponse,
+          deletion: Confirmation.Idle(),
+        }),
+      ),
     }),
-    FailedLoadResponse: ({ id }) => ({
-      model: onReady(model, (ready) => ({
-        ...ready,
-        response: Option.map(ready.response, (open) =>
-          openEntryId(open) === id ? OpenResponse.LoadFailed({ entry: openEntry(open) }) : open,
-        ),
-      })),
+    FailedLoadManagedResponse: ({ id }) => ({
+      model: onOpenResponse(model, id, (open) =>
+        OpenResponse.LoadFailed({ entry: openEntry(open) }),
+      ),
     }),
-    ClickedCloseResponse: () => ({
-      model: onReady(model, (ready) => ({ ...ready, response: Option.none() })),
+    ClickedCloseResponse: () => ({ model: setOpenResponse(model, Option.none()) }),
+    ClickedDeleteResponse: () => ({
+      model: setResponseDeletion(model, Confirmation.Asking()),
     }),
-    ClickedDeleteResponse: () => ({ model: confirmingResponseDeletion(model, true) }),
-    ClickedCancelDeleteResponse: () => ({ model: confirmingResponseDeletion(model, false) }),
+    ClickedCancelDeleteResponse: () => ({
+      model: setResponseDeletion(model, Confirmation.Idle()),
+    }),
     ClickedConfirmDeleteResponse: () =>
       withReady(model, (ready) =>
-        Option.match(ready.response, {
+        Option.match(ready.maybeOpenResponse, {
           onNone: () => ({ model }),
           onSome: (open) => ({
             model,
@@ -737,22 +758,26 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
           }),
         }),
       ),
-    SucceededDeleteResponse: () =>
-      reread(model, (ready) => ({ ...ready, response: Option.none() })),
+    SucceededDeleteManagedResponse: () =>
+      reread(model, (ready) => modifyFields(ready, { maybeOpenResponse: () => Option.none() })),
+    FailedDeleteManagedResponse: () => ({ model: failedAction(model) }),
 
-    ClickedDeletePoll: () => ({
-      model: onReady(model, (ready) => ({ ...ready, confirmingPollDeletion: true })),
-    }),
-    ClickedCancelDeletePoll: () => ({
-      model: onReady(model, (ready) => ({ ...ready, confirmingPollDeletion: false })),
-    }),
+    ClickedDeletePoll: () => ({ model: setPollDeletion(model, Confirmation.Asking()) }),
+    ClickedCancelDeletePoll: () => ({ model: setPollDeletion(model, Confirmation.Idle()) }),
     ClickedConfirmDeletePoll: () =>
       withReady(model, (ready) =>
-        ready.confirmingPollDeletion
-          ? { model, commands: [DeleteManagedPoll({ code: model.code, key: model.key })] }
-          : { model },
+        Confirmation.match<Update.Return<Model, Message>>(ready.pollDeletion, {
+          Idle: () => ({ model }),
+          Asking: () => ({
+            model,
+            commands: [DeleteManagedPoll({ code: model.code, key: model.key })],
+          }),
+        }),
       ),
-    SucceededDeletePoll: () => ({ model: modifyFields(model, { load: () => Load.Deleted() }) }),
+    SucceededDeleteManagedPoll: () => ({
+      model: modifyFields(model, { load: () => Load.Deleted() }),
+    }),
+    FailedDeleteManagedPoll: () => ({ model: failedAction(model) }),
   });
 
 const openEntry = (open: OpenResponse): RosterEntry =>
@@ -764,17 +789,31 @@ const openEntry = (open: OpenResponse): RosterEntry =>
 
 const openEntryId = (open: OpenResponse): string => openEntry(open).id;
 
-const confirmingResponseDeletion = (model: Model, confirming: boolean): Model =>
-  onReady(model, (ready) => ({
-    ...ready,
-    response: Option.map(ready.response, (open) =>
-      OpenResponse.match(open, {
-        Loading: () => open,
-        LoadFailed: () => open,
-        Shown: (shown) => OpenResponse.Shown({ ...shown, confirmingDelete: confirming }),
-      }),
-    ),
-  }));
+/** Changes the open response, if the one open is still the one for `id`. */
+const onOpenResponse = (model: Model, id: string, f: (open: OpenResponse) => OpenResponse): Model =>
+  onReady(model, (ready) =>
+    modifyFields(ready, {
+      maybeOpenResponse: (maybeOpenResponse) =>
+        Option.map(maybeOpenResponse, (open) => (openEntryId(open) === id ? f(open) : open)),
+    }),
+  );
+
+const setResponseDeletion = (model: Model, deletion: Confirmation): Model =>
+  onReady(model, (ready) =>
+    modifyFields(ready, {
+      maybeOpenResponse: (maybeOpenResponse) =>
+        Option.map(maybeOpenResponse, (open) =>
+          OpenResponse.match(open, {
+            Loading: () => open,
+            LoadFailed: () => open,
+            Shown: (shown) => modifyFields(shown, { deletion: () => deletion }),
+          }),
+        ),
+    }),
+  );
+
+const setPollDeletion = (model: Model, pollDeletion: Confirmation): Model =>
+  onReady(model, (ready) => modifyFields(ready, { pollDeletion: () => pollDeletion }));
 
 // VIEW
 
@@ -805,6 +844,37 @@ const statusView = (
       ),
     Failed: () => h.p([h.Role('alert')], [failed]),
   });
+
+/** A step that cannot be undone, waiting for the poll creator to confirm it or not. */
+const confirmationView = (
+  props: {
+    readonly warning: string;
+    readonly confirmLabel: string;
+    readonly confirm: Message;
+    readonly cancel: Message;
+  },
+  t: Messages,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Role('alert'), h.Class('flex flex-col gap-2 border border-red-700 p-3')],
+    [
+      h.p([], [props.warning]),
+      h.div(
+        [h.Class('flex gap-2')],
+        [
+          h.button(
+            [h.Type('button'), h.Class(dangerButtonStyle), h.OnClick(props.confirm)],
+            [props.confirmLabel],
+          ),
+          h.button(
+            [h.Type('button'), h.Class(secondaryButtonStyle), h.OnClick(props.cancel)],
+            [t.cancel],
+          ),
+        ],
+      ),
+    ],
+  );
 
 const linksSection = (model: Model, origin: string, t: Messages, h: HtmlBuilder<Message>): Html =>
   h.section(
@@ -944,8 +1014,8 @@ const rosterRow = (
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const renaming = Option.filter(ready.renaming, (open) => open.id === entry.id);
-  const confirming = Option.exists(ready.confirmingRemoval, (id) => id === entry.id);
+  const renaming = Option.filter(ready.maybeRenaming, (open) => open.id === entry.id);
+  const confirming = Option.exists(ready.maybeRemovalToConfirm, (id) => id === entry.id);
   return h.keyed('li')(
     entry.id,
     [h.Class('flex flex-col gap-2 border-b py-2')],
@@ -1019,32 +1089,15 @@ const rosterRow = (
           ),
       }),
       confirming
-        ? h.div(
-            [h.Role('alert'), h.Class('flex flex-col gap-2 border border-red-700 p-3')],
-            [
-              h.p([], [t.removeNameWarning]),
-              h.div(
-                [h.Class('flex gap-2')],
-                [
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.Class(dangerButtonStyle),
-                      h.OnClick(Message.ClickedConfirmRemoveName()),
-                    ],
-                    [t.confirmRemoveName],
-                  ),
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.Class(secondaryButtonStyle),
-                      h.OnClick(Message.ClickedCancelRemoveName()),
-                    ],
-                    [t.cancel],
-                  ),
-                ],
-              ),
-            ],
+        ? confirmationView(
+            {
+              warning: t.removeNameWarning,
+              confirmLabel: t.confirmRemoveName,
+              confirm: Message.ClickedConfirmRemoveName(),
+              cancel: Message.ClickedCancelRemoveName(),
+            },
+            t,
+            h,
           )
         : h.empty,
     ],
@@ -1108,12 +1161,12 @@ const openResponseView = (
       OpenResponse.match(open, {
         Loading: () => h.p([], [t.loading]),
         LoadFailed: () => h.p([h.Role('alert')], [t.loadResponseFailed]),
-        Shown: ({ entry, response, confirmingDelete }) =>
+        Shown: ({ entry, maybeResponse, deletion }) =>
           h.div(
             [h.Class('flex flex-col gap-2')],
             [
               h.h3([h.Class('font-semibold')], [playerName(entry.name, h)]),
-              Option.match(response, {
+              Option.match(maybeResponse, {
                 onNone: () => h.p([], [t.noResponseYet]),
                 onSome: (stored) =>
                   h.div(
@@ -1146,38 +1199,9 @@ const openResponseView = (
                         [],
                         [t.lastChanged, ': ', ...instantView(stored.lastChangedAt, language, h)],
                       ),
-                      confirmingDelete
-                        ? h.div(
-                            [
-                              h.Role('alert'),
-                              h.Class('flex flex-col gap-2 border border-red-700 p-3'),
-                            ],
-                            [
-                              h.p([], [t.deleteResponseWarning]),
-                              h.div(
-                                [h.Class('flex gap-2')],
-                                [
-                                  h.button(
-                                    [
-                                      h.Type('button'),
-                                      h.Class(dangerButtonStyle),
-                                      h.OnClick(Message.ClickedConfirmDeleteResponse()),
-                                    ],
-                                    [t.confirmDeleteResponse],
-                                  ),
-                                  h.button(
-                                    [
-                                      h.Type('button'),
-                                      h.Class(secondaryButtonStyle),
-                                      h.OnClick(Message.ClickedCancelDeleteResponse()),
-                                    ],
-                                    [t.cancel],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          )
-                        : h.button(
+                      Confirmation.match(deletion, {
+                        Idle: () =>
+                          h.button(
                             [
                               h.Type('button'),
                               h.Class(secondaryButtonStyle),
@@ -1185,6 +1209,18 @@ const openResponseView = (
                             ],
                             [t.deleteResponse],
                           ),
+                        Asking: () =>
+                          confirmationView(
+                            {
+                              warning: t.deleteResponseWarning,
+                              confirmLabel: t.confirmDeleteResponse,
+                              confirm: Message.ClickedConfirmDeleteResponse(),
+                              cancel: Message.ClickedCancelDeleteResponse(),
+                            },
+                            t,
+                            h,
+                          ),
+                      }),
                     ],
                   ),
               }),
@@ -1230,7 +1266,7 @@ const responsesSection = (
               ),
             ),
           ),
-      Option.match(ready.response, {
+      Option.match(ready.maybeOpenResponse, {
         onNone: () => h.empty,
         onSome: (open) => openResponseView(open, t, language, h),
       }),
@@ -1244,38 +1280,24 @@ const dangerSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Html
     [
       h.h2([h.Class('text-xl font-semibold')], [t.deletePollHeading]),
       h.p([h.Class('text-sm')], [t.deletePollHint]),
-      ready.confirmingPollDeletion
-        ? h.div(
-            [h.Role('alert'), h.Class('flex flex-col gap-2 border border-red-700 p-3')],
-            [
-              h.p([], [t.deletePollWarning]),
-              h.div(
-                [h.Class('flex gap-2')],
-                [
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.Class(dangerButtonStyle),
-                      h.OnClick(Message.ClickedConfirmDeletePoll()),
-                    ],
-                    [t.confirmDeletePoll],
-                  ),
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.Class(secondaryButtonStyle),
-                      h.OnClick(Message.ClickedCancelDeletePoll()),
-                    ],
-                    [t.cancel],
-                  ),
-                ],
-              ),
-            ],
-          )
-        : h.button(
+      Confirmation.match(ready.pollDeletion, {
+        Idle: () =>
+          h.button(
             [h.Type('button'), h.Class(dangerButtonStyle), h.OnClick(Message.ClickedDeletePoll())],
             [t.deletePoll],
           ),
+        Asking: () =>
+          confirmationView(
+            {
+              warning: t.deletePollWarning,
+              confirmLabel: t.confirmDeletePoll,
+              confirm: Message.ClickedConfirmDeletePoll(),
+              cancel: Message.ClickedCancelDeletePoll(),
+            },
+            t,
+            h,
+          ),
+      }),
     ],
   );
 
@@ -1315,7 +1337,10 @@ export const view = defineView<
         [h.Class('flex flex-col gap-4')],
         [
           h.h2([h.Class(h1Style)], [ready.allianceName]),
-          ready.actionFailed ? h.p([h.Role('alert')], [t.actionFailed]) : h.empty,
+          ActionOutcome.match(ready.lastAction, {
+            None: () => h.empty,
+            Failed: () => h.p([h.Role('alert')], [t.actionFailed]),
+          }),
           openingSection(ready, t, language, h),
           slotRulesSection(ready, t, h),
           responsesSection(ready, t, language, h),

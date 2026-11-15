@@ -30,7 +30,7 @@ export const Form = Schema.Struct({
   /** The zone the response will be saved with. The player may change it. */
   timeZone: Schema.String,
   /** The zone saved with an earlier response, when there is one. */
-  storedTimeZone: Schema.Option(Schema.String),
+  maybeStoredTimeZone: Schema.Option(Schema.String),
   /** When the form was opened, in milliseconds since the epoch: the day its UTC offsets are read for. */
   now: Schema.Number,
   /** Whether every time on the screen shows in UTC. Rows stay where they are on the local clock. */
@@ -44,7 +44,7 @@ export type Form = typeof Form.Type;
 export const blankForm = (timeZone: string, now: number): Form => ({
   rows: [],
   timeZone,
-  storedTimeZone: Option.none(),
+  maybeStoredTimeZone: Option.none(),
   now,
   showUtc: false,
   confirmed: false,
@@ -59,12 +59,12 @@ export const formFromStored = (
 ): Form => ({
   ...blankForm(deviceTimeZone, now),
   rows: stored.rows,
-  storedTimeZone: Option.some(stored.timeZone),
+  maybeStoredTimeZone: Option.some(stored.timeZone),
 });
 
 /** The earlier zone, when the zone to save now is a different one. */
 export const changedFrom = (form: Form): Option.Option<string> =>
-  Option.filter(form.storedTimeZone, (stored) => stored !== form.timeZone);
+  Option.filter(form.maybeStoredTimeZone, (stored) => stored !== form.timeZone);
 
 const offset = (form: Form): number => utcOffsetMinutes(form.timeZone, new Date(form.now));
 

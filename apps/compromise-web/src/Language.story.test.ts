@@ -47,7 +47,7 @@ describe('choosing a language', () => {
       update,
       given(homeIn('uk')),
       message(Message.ChangedUrl({ url: pollUrl })),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       model((current) => {
         expect(current.language).toBe('uk');
       }),

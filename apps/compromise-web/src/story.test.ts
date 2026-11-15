@@ -232,7 +232,7 @@ describe('opening a poll link', () => {
           lookup: { _tag: 'CheckingStoredPin' },
         });
       }),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
     );
   });
 
@@ -241,7 +241,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(
+        ReadStoredPin,
+        Message.CompletedReadStoredPin({ maybePin: Option.some('1234') }),
+      ),
       Command.expectHas(FetchPoll),
       model((current) => {
         expect(current.page).toMatchObject({ lookup: { _tag: 'Opening', pin: '1234' } });
@@ -269,7 +272,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       Command.expectNone(),
       model((current) => {
         expect(current.page).toMatchObject({
@@ -284,7 +287,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       message(Message.UpdatedPinAttempt({ value: '1234' })),
       message(Message.SubmittedPin()),
       Command.expectHas(FetchPoll),
@@ -302,7 +305,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       message(Message.SubmittedPin()),
       Command.expectNone(),
     );
@@ -313,7 +316,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       message(Message.UpdatedPinAttempt({ value: '9999' })),
       message(Message.SubmittedPin()),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'WrongPin' })),
@@ -331,7 +334,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       message(Message.UpdatedPinAttempt({ value: '1234' })),
       message(Message.SubmittedPin()),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'TooManyAttempts' })),
@@ -349,7 +352,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(
+        ReadStoredPin,
+        Message.CompletedReadStoredPin({ maybePin: Option.some('1234') }),
+      ),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'TooManyAttempts' })),
       Command.expectNone(),
       model((current) => {
@@ -365,7 +371,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(
+        ReadStoredPin,
+        Message.CompletedReadStoredPin({ maybePin: Option.some('1234') }),
+      ),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'WrongPin' })),
       Command.expectExact(ForgetPin),
       Command.resolve(ForgetPin, Message.CompletedForgetPin()),
@@ -382,7 +391,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll('zzzzzz'),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(
+        ReadStoredPin,
+        Message.CompletedReadStoredPin({ maybePin: Option.some('1234') }),
+      ),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
       model((current) => {
         expect(current.page).toMatchObject({ lookup: { _tag: 'NoSuchPoll' } });
@@ -395,7 +407,7 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll('zzzzzz'),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      Command.resolve(ReadStoredPin, Message.CompletedReadStoredPin({ maybePin: Option.none() })),
       message(Message.UpdatedPinAttempt({ value: '0000' })),
       message(Message.SubmittedPin()),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
@@ -411,7 +423,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       openPoll(),
-      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(
+        ReadStoredPin,
+        Message.CompletedReadStoredPin({ maybePin: Option.some('1234') }),
+      ),
       Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'Unavailable' })),
       Command.expectNone(),
       model((current) => {
@@ -425,7 +440,10 @@ describe('opening a poll link', () => {
       update,
       given(homeModel),
       message(Message.ChangedUrl({ url: urlTo('/poll/abc234/manage', Option.some('key=s3cret')) })),
-      Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
+      Command.resolve(
+        FetchManagedPoll,
+        ManageMessage.FailedFetchManagedPoll({ reason: 'WrongKey' }),
+      ),
       Command.resolve(FetchResults, Message.FailedFetchResults({ reason: 'Unavailable' })),
       model((current) => {
         expect(current.page).toMatchObject({
@@ -489,7 +507,10 @@ describe('results on the management page', () => {
       given(homeModel),
       open(),
       Command.expectHas(FetchResults({ code: 'abc234', key: 's3cret' })),
-      Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
+      Command.resolve(
+        FetchManagedPoll,
+        ManageMessage.FailedFetchManagedPoll({ reason: 'WrongKey' }),
+      ),
       Command.resolve(
         FetchResults,
         Message.SucceededFetchResults({
@@ -517,7 +538,10 @@ describe('results on the management page', () => {
         update,
         given(homeModel),
         open(),
-        Command.resolve(FetchManagedPoll, ManageMessage.FailedLoadPoll({ reason: 'WrongKey' })),
+        Command.resolve(
+          FetchManagedPoll,
+          ManageMessage.FailedFetchManagedPoll({ reason: 'WrongKey' }),
+        ),
         Command.resolve(FetchResults, Message.FailedFetchResults({ reason })),
         model((current) => {
           expect(current.page).toMatchObject({ results: { _tag: tag } });

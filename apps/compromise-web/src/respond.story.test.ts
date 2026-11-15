@@ -76,7 +76,7 @@ describe('picking a name', () => {
         expect(formOf(current)).toMatchObject({
           rows: [],
           timeZone: 'Europe/Lisbon',
-          storedTimeZone: Option.none(),
+          maybeStoredTimeZone: Option.none(),
           confirmed: false,
         });
       }),
@@ -97,7 +97,7 @@ describe('picking a name', () => {
         LoadResponse,
         Message.SucceededLoadResponse({
           entryId: 'b',
-          response: Option.some({ rows: evening, timeZone: 'Europe/Lisbon' }),
+          maybeResponse: Option.some({ rows: evening, timeZone: 'Europe/Lisbon' }),
           deviceTimeZone: 'Europe/Lisbon',
           now: NOW,
         }),
@@ -119,7 +119,7 @@ describe('picking a name', () => {
         LoadResponse,
         Message.SucceededLoadResponse({
           entryId: 'b',
-          response: Option.none(),
+          maybeResponse: Option.none(),
           deviceTimeZone: 'UTC',
           now: NOW,
         }),
@@ -159,7 +159,7 @@ describe('picking a name', () => {
       message(
         Message.SucceededLoadResponse({
           entryId: 'a',
-          response: Option.none(),
+          maybeResponse: Option.none(),
           deviceTimeZone: 'UTC',
           now: NOW,
         }),
@@ -177,7 +177,7 @@ describe('picking a name', () => {
       message(
         Message.SucceededLoadResponse({
           entryId: 'a',
-          response: Option.none(),
+          maybeResponse: Option.none(),
           deviceTimeZone: 'UTC',
           now: NOW,
         }),
@@ -328,7 +328,7 @@ describe('the time zone', () => {
     const form = formFromStored(stored, 'Europe/Lisbon', NOW);
     expect(form.rows).toEqual(evening);
     expect(changedFrom(form)).toEqual(Option.some('America/New_York'));
-    expect(form.storedTimeZone).toEqual(Option.some('America/New_York'));
+    expect(form.maybeStoredTimeZone).toEqual(Option.some('America/New_York'));
   });
 
   test('the same zone says nothing', () => {

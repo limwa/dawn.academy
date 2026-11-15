@@ -72,11 +72,11 @@ const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Mo
           rulesStatus: { _tag: 'Idle' },
           settings: { allianceName: 'Dawn', pin: '1234', status: { _tag: 'Idle' } },
           newName: { value: '', status: { _tag: 'Idle' } },
-          renaming: Option.none(),
-          confirmingRemoval: Option.none(),
-          response: Option.none(),
-          confirmingPollDeletion: false,
-          actionFailed: false,
+          maybeRenaming: Option.none(),
+          maybeRemovalToConfirm: Option.none(),
+          maybeOpenResponse: Option.none(),
+          pollDeletion: { _tag: 'Idle' },
+          lastAction: { _tag: 'None' },
           ...ready,
         },
         ...load,
@@ -166,7 +166,7 @@ describe('settings', () => {
       Command.resolve(SaveSettings, ManageMessage.SucceededSaveSettings()),
       Command.resolve(
         FetchManagedPoll,
-        ManageMessage.LoadedPoll({
+        ManageMessage.SucceededFetchManagedPoll({
           slotRules: [],
           allianceName: 'Dusk',
           pin: '987654',
@@ -189,7 +189,7 @@ describe('roster', () => {
       click(role('button', { name: 'Remove' })),
       expect(text(/Removing the name deletes its response for good/)).toExist(),
       click(role('button', { name: 'Remove the name and its response' })),
-      Command.resolve(RemoveName, ManageMessage.FailedAction()),
+      Command.resolve(RemoveName, ManageMessage.FailedRemoveName()),
       expect(text('That did not go through. Try again.')).toExist(),
     );
   });
@@ -201,11 +201,11 @@ describe('reading a response', () => {
       { update, view },
       given(
         manageModel({
-          response: Option.some({
+          maybeOpenResponse: Option.some({
             _tag: 'Shown',
             entry: roster[0],
-            response: Option.some(response),
-            confirmingDelete: false,
+            maybeResponse: Option.some(response),
+            deletion: { _tag: 'Idle' },
           }),
         }),
       ),
@@ -376,7 +376,7 @@ describe('slot rules on the management page', () => {
       click(role('button', { name: 'Save rules' })),
       Command.resolve(
         SaveSlotRules,
-        ManageMessage.SucceededSaveRules({
+        ManageMessage.SucceededSaveSlotRules({
           slotRules: [{ rule: { ...draftNote, addedAt: 9_000 }, answeredBefore: 0 }],
         }),
       ),

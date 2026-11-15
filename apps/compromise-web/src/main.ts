@@ -1,8 +1,6 @@
 import {
   CompromiseApi,
   ManagementResults,
-  managementKeyHeader,
-  pinHeader,
   PlayerResultsBody,
   ResponseBody,
   RosterEntry,
@@ -25,8 +23,6 @@ import { rulesForRows, SlotRuleInput, type SlotRuling } from '@dawn.academy/comp
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
-import * as HttpClient from 'effect/http/HttpClient';
-import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import { Command, Http, Navigation, Url as FoldkitUrl } from 'foldkit';
 import type { Runtime, Update } from 'foldkit';
 import type { Document, Html, HtmlBuilder } from 'foldkit/html';
@@ -35,6 +31,7 @@ import { defineTaggedUnion } from 'foldkit/schema';
 import { modifyFields } from 'foldkit/struct';
 
 import { catalogues, directionOf, htmlLangOf, Language, type Messages } from './Catalogue';
+import { managementClient, ManagementFailure, playerClient } from './Client';
 import {
   blankForm,
   changedFrom,
@@ -194,7 +191,7 @@ export const Message = defineMessageUnion({
   FailedFetchPoll: {
     reason: Schema.Literals(['WrongPin', 'TooManyAttempts', 'NoSuchPoll', 'Unavailable']),
   },
-  LoadedStoredPin: { pin: Schema.Option(Schema.String) },
+  CompletedReadStoredPin: { maybePin: Schema.Option(Schema.String) },
   UpdatedPinAttempt: { value: Schema.String },
   SubmittedPin: {},
   CompletedSavePin: {},
@@ -203,7 +200,7 @@ export const Message = defineMessageUnion({
   ClickedName: { id: Schema.String },
   SucceededLoadResponse: {
     entryId: Schema.String,
-    response: Schema.Option(ResponseBody),
+    maybeResponse: Schema.Option(ResponseBody),
     deviceTimeZone: Schema.String,
     now: Schema.Number,
   },
@@ -237,7 +234,7 @@ export const Message = defineMessageUnion({
     deviceTimeZone: Schema.String,
     deviceOffset: Schema.Number,
   },
-  FailedFetchResults: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
+  FailedFetchResults: { reason: ManagementFailure },
   SucceededFetchPlayerResults: {
     results: PlayerResultsBody,
     deviceTimeZone: Schema.String,
@@ -291,12 +288,10 @@ export const SaveLanguage = Command.define('SaveLanguage', {
 
 export const ReadStoredPin = Command.define('ReadStoredPin', {
   args: { code: Schema.String },
-  messages: [Message.LoadedStoredPin],
+  messages: [Message.CompletedReadStoredPin],
   execute: ({ code }) =>
     readPin(code).pipe(
-      Effect.map((pin) =>
-        Message.LoadedStoredPin({ pin: pin === undefined ? Option.none() : Option.some(pin) }),
-      ),
+      Effect.map((pin) => Message.CompletedReadStoredPin({ maybePin: Option.fromNullishOr(pin) })),
     ),
 });
 
@@ -311,25 +306,6 @@ export const ForgetPin = Command.define('ForgetPin', {
   messages: [Message.CompletedForgetPin],
   execute: ({ code }) => forgetPin(code).pipe(Effect.as(Message.CompletedForgetPin())),
 });
-
-/**
- * Every player request carries the PIN, in `pinHeader`: the server keeps no sessions. A later
- * player endpoint's Command builds its client the same way, through `playerClient`.
- */
-const playerClient = (pin: string) =>
-  HttpApiClient.make(CompromiseApi, {
-    transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(pinHeader, pin)),
-  });
-
-/**
- * Every management request carries the management key, in `managementKeyHeader`: the server keeps no
- * sessions. A later management endpoint's Command builds its client the same way, through
- * `managementClient`.
- */
-const managementClient = (key: string) =>
-  HttpApiClient.make(CompromiseApi, {
-    transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader(managementKeyHeader, key)),
-  });
 
 export const FetchResults = Command.define('FetchResults', {
   args: { code: Schema.String, key: Schema.String },
@@ -430,7 +406,7 @@ export const LoadResponse = Command.define('LoadResponse', {
       const now = yield* Clock.currentTimeMillis;
       return Message.SucceededLoadResponse({
         entryId,
-        response: Option.fromNullishOr(response),
+        maybeResponse: Option.fromNullishOr(response),
         // Read here, not in `update`: the device is not part of the model until asked.
         deviceTimeZone: deviceTimeZone(),
         now,
@@ -654,14 +630,14 @@ const openWith = (model: Model, code: string, pin: string, remembered: boolean) 
   commands: [FetchPoll({ code, pin })],
 });
 
-const loadedStoredPin = (
+const completedReadStoredPin = (
   model: Model,
-  stored: Option.Option<string>,
+  maybeStored: Option.Option<string>,
 ): Update.Return<Model, Message> =>
   onLookup(model, (code, lookup) =>
     Lookup.match<Update.Return<Model, Message>>(lookup, {
       CheckingStoredPin: () =>
-        Option.match(stored, {
+        Option.match(maybeStored, {
           onNone: () => ({
             model: setLookup(model, Lookup.AskingPin({ pin: '', notice: 'None' })),
           }),
@@ -916,7 +892,7 @@ export const update = (model: Model, message: Message) =>
     SucceededFetchPoll: ({ allianceName, roster, responseCount, closed, slotRules }) =>
       succeededFetchPoll(model, { allianceName, roster, responseCount, closed, slotRules }),
     FailedFetchPoll: ({ reason }) => failedFetchPoll(model, reason),
-    LoadedStoredPin: ({ pin }) => loadedStoredPin(model, pin),
+    CompletedReadStoredPin: ({ maybePin }) => completedReadStoredPin(model, maybePin),
     UpdatedPinAttempt: ({ value }) =>
       onLookup(model, (_code, lookup) =>
         Lookup.match<Update.Return<Model, Message>>(lookup, {
@@ -962,7 +938,7 @@ export const update = (model: Model, message: Message) =>
           Responding: () => ({ model }),
         }),
       ),
-    SucceededLoadResponse: ({ entryId, response, deviceTimeZone: zone, now }) =>
+    SucceededLoadResponse: ({ entryId, maybeResponse, deviceTimeZone: zone, now }) =>
       withFound(model, (_code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
@@ -975,7 +951,7 @@ export const update = (model: Model, message: Message) =>
                     model,
                     Step.Responding({
                       entry,
-                      form: Option.match(response, {
+                      form: Option.match(maybeResponse, {
                         onNone: () => blankForm(zone, now),
                         onSome: (stored) => formFromStored(stored, zone, now),
                       }),
@@ -1218,7 +1194,7 @@ export const update = (model: Model, message: Message) =>
                 Message.GotManageMessage({ message: lifted }),
               ),
               // Saved rules change what is selected, so the results are read again.
-              ...(manageMessage._tag === 'SucceededSaveRules'
+              ...(manageMessage._tag === 'SucceededSaveSlotRules'
                 ? [FetchResults({ code: page.code, key: page.key })]
                 : []),
             ],
