@@ -373,6 +373,9 @@ const editTime = (model: Model, index: number, value: string, field: 'from' | 't
     }),
   );
 
+const lookupFailure = (reason: 'NoSuchPoll' | 'Unavailable'): Lookup =>
+  reason === 'NoSuchPoll' ? Lookup.NoSuchPoll() : Lookup.Unavailable();
+
 const freshLookup = (
   allianceName: string,
   roster: ReadonlyArray<RosterEntry>,
@@ -463,7 +466,13 @@ export const update = (model: Model, message: Message) =>
             page: () =>
               modifyFields(poll, {
                 lookup: () =>
-                  reason === 'NoSuchPoll' ? Lookup.NoSuchPoll() : Lookup.Unavailable(),
+                  Lookup.match(poll.lookup, {
+                    // A refresh that fails leaves the poll the player is already looking at.
+                    Found: () => poll.lookup,
+                    Loading: () => lookupFailure(reason),
+                    NoSuchPoll: () => lookupFailure(reason),
+                    Unavailable: () => lookupFailure(reason),
+                  }),
               }),
           }),
         Manage: () => model,

@@ -388,6 +388,24 @@ describe('submitting', () => {
 });
 
 describe('refreshing the roster', () => {
+  test('a refresh that fails after a save keeps the names and the saved notice', () => {
+    story(
+      update,
+      given(
+        respondingModel({ ...blankForm('Europe/Lisbon', NOW), rows: evening, confirmed: true }),
+      ),
+      message(Message.SubmittedResponse()),
+      Command.resolve(SubmitResponse, Message.SucceededSubmitResponse()),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'Unavailable' })),
+      model((current) => {
+        if (current.page._tag !== 'Poll' || current.page.lookup._tag !== 'Found') {
+          throw new Error('the found poll was lost');
+        }
+        expect(current.page.lookup.step).toEqual({ _tag: 'Picking', saved: true });
+      }),
+    );
+  });
+
   test('keeps what the player typed in the search field', () => {
     story(
       update,
