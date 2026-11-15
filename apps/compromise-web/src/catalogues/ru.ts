@@ -74,7 +74,8 @@ export const ru: Messages = {
   freeQuestion: 'Когда вы можете играть?',
   freeHint:
     'Добавьте каждый промежуток, когда вы свободны. Охота длится 30 минут, поэтому вас учтут для охот, которые в него помещаются.',
-  noRowsYet: 'Пока ничего не добавлено. Пока вы не добавите время, вас учитывают как «Никогда» весь день.',
+  noRowsYet:
+    'Пока ничего не добавлено. Пока вы не добавите время, вас учитывают как «Никогда» весь день.',
   rowFrom: (position) => `С, промежуток ${position}`,
   rowTo: (position) => `До, промежуток ${position}`,
   rowLevel: (position) => `Как часто, промежуток ${position}`,
@@ -152,8 +153,7 @@ export const ru: Messages = {
   confirmDeleteResponse: 'Удалить ответ',
 
   deletePollHeading: 'Удалить опрос',
-  deletePollHint:
-    'Удаление навсегда стирает список, все ответы и обе ссылки. Это нельзя отменить.',
+  deletePollHint: 'Удаление навсегда стирает список, все ответы и обе ссылки. Это нельзя отменить.',
   deletePollWarning:
     'Удалить этот опрос и всё, что в нём есть, навсегда? Обе ссылки будут сообщать, что такого опроса нет.',
   confirmDeletePoll: 'Удалить опрос навсегда',
@@ -215,8 +215,8 @@ export const ru: Messages = {
   removeSlotRule: (position) => `Удалить правило ${position}`,
   slotRuleKindLabel: (position) => `Что делает правило ${position}`,
   slotRuleKindDisable: 'Отключить эти слоты',
-  slotRuleKindEarlier: 'Заметка: в некоторые дни охота начинается раньше',
-  slotRuleKindLater: 'Заметка: в некоторые дни охота начинается позже',
+  slotRuleKindEarlier: 'Заметка: иногда раньше',
+  slotRuleKindLater: 'Заметка: иногда позже',
   slotRuleFrom: (position) => `Первое начало, правило ${position} (UTC)`,
   slotRuleTo: (position) => `Последнее начало, правило ${position} (UTC)`,
   slotRuleNoteTime: (position) => `Начало в, правило ${position} (UTC)`,

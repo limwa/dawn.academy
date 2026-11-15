@@ -24,9 +24,7 @@ export const languageSwitcherView = <M>(
           h.Id('language'),
           h.Class(fieldStyle),
           h.OnChange((value) =>
-            toMessage(
-              Option.getOrElse(Schema.decodeUnknownOption(Language)(value), () => current),
-            ),
+            toMessage(Option.getOrElse(Schema.decodeUnknownOption(Language)(value), () => current)),
           ),
         ],
         Array.map(languages, (language) =>

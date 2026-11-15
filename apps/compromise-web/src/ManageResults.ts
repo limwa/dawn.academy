@@ -14,6 +14,7 @@ import { defineTaggedUnion } from 'foldkit/schema';
 
 import type { Language, Messages } from './Catalogue';
 import { zoneLabel } from './Form';
+import { formatUtcDate } from './Shared';
 
 /**
  * The results screen, for the poll creator and for players once the poll is closed. The server
@@ -63,15 +64,6 @@ export const slotTime = (slot: number, offset: number): string =>
 /** Expected attendance is a multiple of 0.5: whole numbers show without a decimal. */
 const formatCount = (value: number): string =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
-
-/** The date, in UTC, of an instant, in the language's own words. */
-const formatDate = (iso: string, language: Language): string =>
-  new Intl.DateTimeFormat(language, {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(iso));
 
 const huntStyle = {
   1: { border: 'border-t-blue-500', band: 'bg-blue-500', text: 'text-blue-700' },
@@ -493,7 +485,12 @@ const loadedView = <Message>(
   const validUntil =
     results.validUntil === null
       ? []
-      : [h.p([h.Class('text-sm')], [t.validUntil(formatDate(results.validUntil, language))])];
+      : [
+          h.p(
+            [h.Class('text-sm')],
+            [t.validUntil(formatUtcDate(Date.parse(results.validUntil), language))],
+          ),
+        ];
 
   return h.div(
     [h.Class('flex flex-col gap-4')],

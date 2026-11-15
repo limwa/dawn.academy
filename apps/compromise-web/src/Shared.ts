@@ -16,9 +16,13 @@ export const dangerButtonStyle = 'bg-red-700 text-white px-4 py-2';
 export const mainStyle = 'mx-auto flex max-w-md flex-col gap-4 p-6';
 export const fieldStyle = 'border p-2';
 
-/** The day, in UTC, of an instant (milliseconds since the epoch), in the language's own words. */
+/**
+ * The day, in UTC, of an instant (milliseconds since the epoch), in the language's own words but
+ * always with Western digits and the Gregorian calendar, whatever the device would pick for the
+ * language (some devices give Arabic-Indic digits or the Hijri calendar for Arabic).
+ */
 export const formatUtcDate = (instant: number, language: Language): string =>
-  new Intl.DateTimeFormat(language, {
+  new Intl.DateTimeFormat(`${language}-u-ca-gregory-nu-latn`, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

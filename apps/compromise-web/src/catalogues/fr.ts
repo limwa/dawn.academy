@@ -24,7 +24,8 @@ export const fr: Messages = {
     `Le nom de l'alliance doit comporter de 1 à ${max} ${pluralize('fr', max, { one: 'caractère', many: 'caractères', other: 'caractères' })}.`,
   emptyRoster: 'La liste doit contenir au moins un nom.',
   duplicateNames: 'Ces noms apparaissent plusieurs fois. Chaque nom doit être unique :',
-  tooManyNames: (count, max) => `La liste compte ${count} noms. Elle peut en compter ${max} au maximum.`,
+  tooManyNames: (count, max) =>
+    `La liste compte ${count} noms. Elle peut en compter ${max} au maximum.`,
   nameTooLong: (max) =>
     `Un nom peut comporter ${max} caractères au maximum. Ce nom est trop long :`,
   invalidPin: (min, max) => `Le code PIN doit comporter de ${min} à ${max} chiffres.`,
@@ -132,8 +133,7 @@ export const fr: Messages = {
   renameLabel: 'Nouveau nom',
   saveName: 'Enregistrer le nom',
   nameSaveFailed: "Impossible d'enregistrer le nom. Réessayez.",
-  removeNameWarning:
-    'Ce nom a une réponse. Retirer le nom supprime sa réponse définitivement.',
+  removeNameWarning: 'Ce nom a une réponse. Retirer le nom supprime sa réponse définitivement.',
   confirmRemoveName: 'Retirer le nom et sa réponse',
   addNameLabel: 'Ajouter un nom',
   addName: 'Ajouter le nom',
@@ -154,12 +154,13 @@ export const fr: Messages = {
   deletePollHint:
     'La suppression efface la liste, toutes les réponses et les deux liens, définitivement. Elle est irréversible.',
   deletePollWarning:
-    'Supprimer ce sondage et tout son contenu définitivement ? Les deux liens indiqueront que le sondage n\'existe pas.',
+    "Supprimer ce sondage et tout son contenu définitivement ? Les deux liens indiqueront que le sondage n'existe pas.",
   confirmDeletePoll: 'Supprimer le sondage définitivement',
   deletePoll: 'Supprimer le sondage',
   pollDeleted: "Le sondage a été supprimé. Les deux liens indiquent désormais qu'il n'existe pas.",
 
-  manageKeyRefused: "Ce lien de gestion n'est pas correct. Vérifiez que vous l'avez copié en entier.",
+  manageKeyRefused:
+    "Ce lien de gestion n'est pas correct. Vérifiez que vous l'avez copié en entier.",
   resultsUnavailable: 'Impossible de charger les résultats. Réessayez plus tard.',
   noResultYet: "Pas encore de résultat. Personne n'a répondu.",
   yourTime: 'votre heure',
@@ -186,7 +187,8 @@ export const fr: Messages = {
   addsNobody: (hunt) =>
     `${hunt} n'ajoute personne : nul n'est disponible uniquement à ce moment, donc l'autre chasse atteint déjà tous les joueurs comptés.`,
   chartHeading: 'Participation au fil de la journée',
-  chartLabel: "Combien de joueurs sont libres pour une chasse commençant à chaque heure de la journée",
+  chartLabel:
+    'Combien de joueurs sont libres pour une chasse commençant à chaque heure de la journée',
   chartCaption:
     'Joueurs libres pour une chasse commençant à chaque heure. Les bandes colorées sont les 30 minutes de BT1 et BT2.',
   chartDisabledCaption: 'Rouge : désactivé.',
@@ -211,8 +213,8 @@ export const fr: Messages = {
   removeSlotRule: (position) => `Supprimer la règle ${position}`,
   slotRuleKindLabel: (position) => `Ce que fait la règle ${position}`,
   slotRuleKindDisable: 'Désactiver ces créneaux',
-  slotRuleKindEarlier: 'Note : certains jours la chasse commence plus tôt',
-  slotRuleKindLater: 'Note : certains jours la chasse commence plus tard',
+  slotRuleKindEarlier: 'Note : parfois plus tôt',
+  slotRuleKindLater: 'Note : parfois plus tard',
   slotRuleFrom: (position) => `Premier début, règle ${position} (UTC)`,
   slotRuleTo: (position) => `Dernier début, règle ${position} (UTC)`,
   slotRuleNoteTime: (position) => `Commence à, règle ${position} (UTC)`,
@@ -241,7 +243,8 @@ export const fr: Messages = {
 
   noteEarlier: (time) => `Certains jours, cette chasse commence plus tôt, à ${time}.`,
   noteLater: (time) => `Certains jours, cette chasse commence plus tard, à ${time}.`,
-  slotDisabledLine: "Votre réponse est conservée, mais elle n'est pas prise en compte pour le moment.",
+  slotDisabledLine:
+    "Votre réponse est conservée, mais elle n'est pas prise en compte pour le moment.",
   huntNote: (hunt, note) => `${hunt} : ${note}`,
   noValidPair: 'Tous les créneaux sont désactivés : aucun horaire ne peut être choisi.',
 };

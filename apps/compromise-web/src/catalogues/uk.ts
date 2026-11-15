@@ -74,7 +74,8 @@ export const uk: Messages = {
   freeQuestion: 'Коли ви можете грати?',
   freeHint:
     'Додайте кожен проміжок, коли ви вільні. Полювання триває 30 хвилин, тож вас враховують для полювань, які в нього вміщуються.',
-  noRowsYet: 'Поки що нічого не додано. Доки ви не додасте час, вас враховують як «Ніколи» весь день.',
+  noRowsYet:
+    'Поки що нічого не додано. Доки ви не додасте час, вас враховують як «Ніколи» весь день.',
   rowFrom: (position) => `Від, проміжок ${position}`,
   rowTo: (position) => `До, проміжок ${position}`,
   rowLevel: (position) => `Як часто, проміжок ${position}`,
@@ -134,7 +135,8 @@ export const uk: Messages = {
   renameLabel: 'Нове ім’я',
   saveName: 'Зберегти ім’я',
   nameSaveFailed: 'Не вдалося зберегти ім’я. Спробуйте ще раз.',
-  removeNameWarning: 'Це ім’я має відповідь. Якщо прибрати ім’я, його відповідь буде видалено назавжди.',
+  removeNameWarning:
+    'Це ім’я має відповідь. Якщо прибрати ім’я, його відповідь буде видалено назавжди.',
   confirmRemoveName: 'Прибрати ім’я та його відповідь',
   addNameLabel: 'Додати ім’я',
   addName: 'Додати ім’я',
@@ -158,9 +160,11 @@ export const uk: Messages = {
     'Видалити це опитування та все, що в ньому є, назавжди? Обидва посилання повідомлятимуть, що такого опитування немає.',
   confirmDeletePoll: 'Видалити опитування назавжди',
   deletePoll: 'Видалити опитування',
-  pollDeleted: 'Опитування видалено. Обидва посилання тепер повідомляють, що такого опитування немає.',
+  pollDeleted:
+    'Опитування видалено. Обидва посилання тепер повідомляють, що такого опитування немає.',
 
-  manageKeyRefused: 'Це посилання для керування неправильне. Перевірте, чи ви скопіювали його повністю.',
+  manageKeyRefused:
+    'Це посилання для керування неправильне. Перевірте, чи ви скопіювали його повністю.',
   resultsUnavailable: 'Не вдалося завантажити результати. Спробуйте пізніше.',
   noResultYet: 'Результату поки немає. Ніхто не відповів.',
   yourTime: 'ваш час',
@@ -215,13 +219,14 @@ export const uk: Messages = {
   removeSlotRule: (position) => `Видалити правило ${position}`,
   slotRuleKindLabel: (position) => `Що робить правило ${position}`,
   slotRuleKindDisable: 'Вимкнути ці слоти',
-  slotRuleKindEarlier: 'Нотатка: в окремі дні полювання починається раніше',
-  slotRuleKindLater: 'Нотатка: в окремі дні полювання починається пізніше',
+  slotRuleKindEarlier: 'Нотатка: іноді раніше',
+  slotRuleKindLater: 'Нотатка: іноді пізніше',
   slotRuleFrom: (position) => `Перший початок, правило ${position} (UTC)`,
   slotRuleTo: (position) => `Останній початок, правило ${position} (UTC)`,
   slotRuleNoteTime: (position) => `Початок о, правило ${position} (UTC)`,
   slotRuleNoteTimeHint: 'Час поза діапазоном вище, з точністю до 5 хвилин.',
-  tooManySlotRules: (count, max) => `Правил: ${count}. В одному опитуванні дозволено не більше ${max}.`,
+  tooManySlotRules: (count, max) =>
+    `Правил: ${count}. В одному опитуванні дозволено не більше ${max}.`,
   invalidSlotRule: (position) => `У правилі ${position} указано час, не кратний 5 хвилинам.`,
   noteTimeInsideRange: (position) =>
     `Час у правилі ${position} має бути поза діапазоном, який охоплює правило.`,

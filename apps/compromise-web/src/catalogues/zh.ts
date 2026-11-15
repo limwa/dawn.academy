@@ -63,7 +63,8 @@ export const zh: Messages = {
   showMyTime: '显示我的时间',
   utcLabel: 'UTC',
   freeQuestion: '你什么时候有空玩？',
-  freeHint: '添加你有空的每一段时间。一次猎熊持续 30 分钟，所以你会被计入能完整放进这段时间的猎熊。',
+  freeHint:
+    '添加你有空的每一段时间。一次猎熊持续 30 分钟，所以你会被计入能完整放进这段时间的猎熊。',
   noRowsYet: '还没有添加任何时间。在添加之前，你全天都算作“从不”。',
   rowFrom: (position) => `开始，时间段 ${position}`,
   rowTo: (position) => `结束，时间段 ${position}`,
@@ -109,7 +110,8 @@ export const zh: Messages = {
 
   settingsHeading: '设置',
   currentPinLabel: 'PIN 码',
-  currentPinHint: '这是当前的 PIN 码。更改后，所有玩家都需要输入新的 PIN 码才能进入。4 到 8 位数字。',
+  currentPinHint:
+    '这是当前的 PIN 码。更改后，所有玩家都需要输入新的 PIN 码才能进入。4 到 8 位数字。',
   saveSettings: '保存设置',
   settingsSaved: '已保存。',
   settingsFailed: '无法保存设置，请重试。',
@@ -158,7 +160,8 @@ export const zh: Messages = {
   moreCanJoinEither: (count) => pluralize('zh', count, { other: `另有 ${count} 人可参加任一场` }),
   respondedOfRoster: (responded, roster) => `${roster} 名玩家中已有 ${responded} 人回复`,
   validUntil: (date) => `这些时间有效期至 ${date}`,
-  addsNobody: (hunt) => `${hunt} 没有增加任何人：没有人只能参加那一场，所以另一场已经覆盖了所有被计入的玩家。`,
+  addsNobody: (hunt) =>
+    `${hunt} 没有增加任何人：没有人只能参加那一场，所以另一场已经覆盖了所有被计入的玩家。`,
   chartHeading: '全天出席情况',
   chartLabel: '一天中每个时间开始的猎熊有多少玩家有空',
   chartCaption: '每个时间开始的猎熊有空的玩家人数。阴影区域是 BT1 和 BT2 的 30 分钟。',

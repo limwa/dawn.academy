@@ -104,7 +104,9 @@ describe('the plural forms', () => {
 
   test('Arabic has a form for each of zero, one, two, few, many and other', () => {
     const { playersCount } = catalogues.ar;
-    const forms = [0, 1, 2, 3, 11, 100].map((count) => playersCount(count).replace(String(count), ''));
+    const forms = [0, 1, 2, 3, 11, 100].map((count) =>
+      playersCount(count).replace(String(count), ''),
+    );
     expect(new Set(forms).size).toBe(6);
     expect(playersCount(3)).toBe('3 لاعبين');
     expect(playersCount(11)).toBe('11 لاعبًا');

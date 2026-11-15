@@ -13,7 +13,8 @@ export const directionOf = (language: Language): 'Ltr' | 'Rtl' =>
   language === 'ar' ? 'Rtl' : 'Ltr';
 
 /** The tag the page declares in `<html lang>`. Chinese is Simplified. */
-export const htmlLangOf = (language: Language): string => (language === 'zh' ? 'zh-Hans' : language);
+export const htmlLangOf = (language: Language): string =>
+  language === 'zh' ? 'zh-Hans' : language;
 
 /** Each language's own name for itself, which is what the switcher shows. */
 export const languageNames: Record<Language, string> = {
@@ -43,10 +44,7 @@ export const pluralCategories = {
   uk: ['one', 'few', 'many', 'other'],
 } as const satisfies Record<Language, ReadonlyArray<Intl.LDMLPluralRule>>;
 
-export type PluralForms<L extends Language> = Record<
-  (typeof pluralCategories)[L][number],
-  string
->;
+export type PluralForms<L extends Language> = Record<(typeof pluralCategories)[L][number], string>;
 
 /** Picks the form a language uses for a count, from the platform's plural rules. */
 export const pluralize = <L extends Language>(

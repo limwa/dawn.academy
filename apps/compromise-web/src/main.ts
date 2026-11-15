@@ -263,7 +263,8 @@ export const CreatePoll = Command.define('CreatePoll', {
 export const SaveLanguage = Command.define('SaveLanguage', {
   args: { language: Language },
   messages: [Message.CompletedSaveLanguage],
-  execute: ({ language }) => saveLanguage(language).pipe(Effect.as(Message.CompletedSaveLanguage())),
+  execute: ({ language }) =>
+    saveLanguage(language).pipe(Effect.as(Message.CompletedSaveLanguage())),
 });
 
 export const ReadStoredPin = Command.define('ReadStoredPin', {
@@ -1382,7 +1383,7 @@ const timeField = (
   h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
-    [h.Class('flex flex-col gap-1')],
+    [h.Class('flex min-w-28 flex-1 flex-col gap-1')],
     [
       h.label([h.For(id), h.Class('text-sm')], [visibleLabel]),
       h.input([
@@ -1391,7 +1392,7 @@ const timeField = (
         h.Step('300'),
         h.AriaLabel(label),
         h.Dir('ltr'),
-        h.Class('border p-2 text-lg'),
+        h.Class('w-full min-w-0 border px-2 py-2 text-base'),
         h.Value(value),
         h.OnChange(onChange),
       ]),
@@ -1552,17 +1553,15 @@ const countsFor = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
           h.strong([], [t.countsForHeading]),
           ' ',
           h.span(
-            [h.Dir('ltr')],
-            [
-              Array.join(
-                Array.map(
-                  runs,
-                  (run) =>
-                    `${displayTime(form, run.from)} – ${displayTime(form, run.to)} (${run.level === 'always' ? t.levelAlways : t.levelUsually})`,
-                ),
-                ' · ',
+            [],
+            Array.flatMap(runs, (run, index) => [
+              ...(index === 0 ? [] : [' · ']),
+              h.bdi(
+                [h.Dir('ltr')],
+                [`${displayTime(form, run.from)} – ${displayTime(form, run.to)}`],
               ),
-            ],
+              ` (${run.level === 'always' ? t.levelAlways : t.levelUsually})`,
+            ]),
           ),
         ],
       )

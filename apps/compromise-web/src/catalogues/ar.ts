@@ -77,8 +77,7 @@ export const ar: Messages = {
   createFailed: 'تعذّر إنشاء الاستطلاع. حاول مرة أخرى.',
 
   problemsHeading: 'لا يمكن إنشاء الاستطلاع بعد:',
-  invalidAllianceName: (max) =>
-    `يجب أن يتكون اسم التحالف من 1 إلى ${counted(max, character)}.`,
+  invalidAllianceName: (max) => `يجب أن يتكون اسم التحالف من 1 إلى ${counted(max, character)}.`,
   emptyRoster: 'تحتاج القائمة إلى اسم واحد على الأقل.',
   duplicateNames: 'هذه الأسماء تتكرر أكثر من مرة. يجب أن يكون كل اسم فريدًا:',
   tooManyNames: (count, max) => `تضم القائمة ${count} من الأسماء، والحد الأقصى ${max}.`,
@@ -89,8 +88,7 @@ export const ar: Messages = {
   pollCreatedHeading: 'تم إنشاء الاستطلاع',
   pollLinkLabel: 'رابط الاستطلاع: شاركه مع تحالفك',
   managementLinkLabel: 'رابط الإدارة: احتفظ به لنفسك',
-  managementLinkWarning:
-    'احفظ رابط الإدارة الآن. إذا فقدته فلن يمكن إدارة الاستطلاع بعد ذلك.',
+  managementLinkWarning: 'احفظ رابط الإدارة الآن. إذا فقدته فلن يمكن إدارة الاستطلاع بعد ذلك.',
 
   pinPromptHeading: 'أدخل رمز PIN',
   pinPromptHint: 'اطلب رمز PIN ممّن شاركك هذا الرابط.',
@@ -129,8 +127,7 @@ export const ar: Messages = {
   showMyTime: 'عرض وقتي',
   utcLabel: 'UTC',
   freeQuestion: 'متى تكون متفرغًا للعب؟',
-  freeHint:
-    'أضف كل فترة تكون فيها متفرغًا. يستغرق الصيد 30 دقيقة، لذلك تُحتسب لكل صيد يتسع له وقتك.',
+  freeHint: 'أضف كل فترة تكون فيها متفرغًا. يستغرق الصيد 30 دقيقة، لذلك تُحتسب لكل صيد يتسع له وقتك.',
   noRowsYet: 'لم تضف شيئًا بعد. ما لم تضف وقتًا، تُحتسب «أبدًا» طوال اليوم.',
   rowFrom: (position) => `من، الفترة ${position}`,
   rowTo: (position) => `إلى، الفترة ${position}`,
@@ -208,10 +205,8 @@ export const ar: Messages = {
   confirmDeleteResponse: 'حذف الإجابة',
 
   deletePollHeading: 'حذف الاستطلاع',
-  deletePollHint:
-    'يزيل الحذف القائمة وكل الإجابات والرابطين نهائيًا. لا يمكن التراجع عنه.',
-  deletePollWarning:
-    'حذف هذا الاستطلاع وكل ما فيه نهائيًا؟ سيُظهر الرابطان أنه لا يوجد استطلاع.',
+  deletePollHint: 'يزيل الحذف القائمة وكل الإجابات والرابطين نهائيًا. لا يمكن التراجع عنه.',
+  deletePollWarning: 'حذف هذا الاستطلاع وكل ما فيه نهائيًا؟ سيُظهر الرابطان أنه لا يوجد استطلاع.',
   confirmDeletePoll: 'حذف الاستطلاع نهائيًا',
   deletePoll: 'حذف الاستطلاع',
   pollDeleted: 'تم حذف الاستطلاع. يُظهر الرابطان الآن أنه لا يوجد استطلاع.',
@@ -242,8 +237,7 @@ export const ar: Messages = {
     `${ltr(hunt)} لا يضيف أحدًا: لا يوجد من يتفرغ في ذلك الوقت وحده، فيكفي الصيد الآخر لبلوغ كل اللاعبين المحتسبين.`,
   chartHeading: 'الحضور على مدار اليوم',
   chartLabel: 'عدد اللاعبين المتفرغين لصيد يبدأ في كل وقت من اليوم',
-  chartCaption:
-    'اللاعبون المتفرغون لصيد يبدأ في كل وقت. المساحات المظلّلة هي الـ30 دقيقة لكل من BT1 وBT2.',
+  chartCaption: `اللاعبون المتفرغون لصيد يبدأ في كل وقت. المساحات المظلّلة هي الـ30 دقيقة لكل من ${ltr('BT1')} و ${ltr('BT2')}.`,
   chartDisabledCaption: 'الأحمر: معطّل.',
   usuallyCountsHalf: 'غالبًا (تُحتسب نصفًا)',
   whoCanComeHeading: 'من يستطيع الحضور',
@@ -251,7 +245,7 @@ export const ar: Messages = {
   groupEither: 'أي من الصيدين',
   groupNeither: 'لا أيٌّ منهما',
   otherOptionsHeading: 'خيارات أخرى',
-  optionPair: (bt1, bt2) => `${ltr(bt1)} و${ltr(bt2)}`,
+  optionPair: (bt1, bt2) => `${ltr(bt1)} و ${ltr(bt2)}`,
   optionBest: 'الأفضل',
   optionBelow: (amount) => ltr(`−${amount}`),
   noResponseHeading: (count) => `لم يجيبوا بعد · ${count}`,
@@ -266,14 +260,13 @@ export const ar: Messages = {
   removeSlotRule: (position) => `حذف القاعدة ${position}`,
   slotRuleKindLabel: (position) => `ما تفعله القاعدة ${position}`,
   slotRuleKindDisable: 'تعطيل هذه الأوقات',
-  slotRuleKindEarlier: 'ملاحظة: في بعض الأيام يبدأ الصيد مبكرًا',
-  slotRuleKindLater: 'ملاحظة: في بعض الأيام يبدأ الصيد متأخرًا',
+  slotRuleKindEarlier: 'ملاحظة: يبدأ مبكرًا أحيانًا',
+  slotRuleKindLater: 'ملاحظة: يبدأ متأخرًا أحيانًا',
   slotRuleFrom: (position) => `أول بدء، القاعدة ${position} ${ltr('(UTC)')}`,
   slotRuleTo: (position) => `آخر بدء، القاعدة ${position} ${ltr('(UTC)')}`,
   slotRuleNoteTime: (position) => `يبدأ في، القاعدة ${position} ${ltr('(UTC)')}`,
   slotRuleNoteTimeHint: 'وقت خارج النطاق أعلاه، بدقة 5 دقائق.',
-  tooManySlotRules: (count, max) =>
-    `يوجد ${count} من القواعد، والحد الأقصى للاستطلاع ${max}.`,
+  tooManySlotRules: (count, max) => `يوجد ${count} من القواعد، والحد الأقصى للاستطلاع ${max}.`,
   invalidSlotRule: (position) => `في القاعدة ${position} وقت ليس من مضاعفات 5 دقائق.`,
   noteTimeInsideRange: (position) =>
     `يجب أن يقع الوقت في القاعدة ${position} خارج النطاق الذي تشمله القاعدة.`,

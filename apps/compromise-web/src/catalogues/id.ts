@@ -20,8 +20,7 @@ export const id: Messages = {
   createFailed: 'Polling tidak bisa dibuat. Coba lagi.',
 
   problemsHeading: 'Polling belum bisa dibuat:',
-  invalidAllianceName: (max) =>
-    `Nama aliansi harus 1 sampai ${max} karakter.`,
+  invalidAllianceName: (max) => `Nama aliansi harus 1 sampai ${max} karakter.`,
   emptyRoster: 'Daftar pemain harus berisi minimal satu nama.',
   duplicateNames: 'Nama-nama ini muncul lebih dari sekali. Setiap nama harus unik:',
   tooManyNames: (count, max) => `Daftar berisi ${count} nama. Maksimal ${max} nama.`,
@@ -66,7 +65,8 @@ export const id: Messages = {
   freeQuestion: 'Kapan kamu bisa bermain?',
   freeHint:
     'Tambahkan setiap rentang waktu saat kamu senggang. Satu perburuan berlangsung 30 menit, jadi kamu dihitung untuk perburuan yang muat di dalamnya.',
-  noRowsYet: 'Belum ada yang ditambahkan. Sebelum menambah waktu, kamu dihitung Tidak pernah sepanjang hari.',
+  noRowsYet:
+    'Belum ada yang ditambahkan. Sebelum menambah waktu, kamu dihitung Tidak pernah sepanjang hari.',
   rowFrom: (position) => `Dari, waktu ${position}`,
   rowTo: (position) => `Sampai, waktu ${position}`,
   rowLevel: (position) => `Seberapa sering, waktu ${position}`,
@@ -89,7 +89,8 @@ export const id: Messages = {
   submitResponse: 'Kirim jawaban',
   savingResponse: 'Menyimpan…',
   saveFailed: 'Jawabanmu tidak bisa disimpan. Coba lagi.',
-  pollClosedNotice: 'Polling ini sudah ditutup. Polling tidak menerima jawaban baru atau perubahan lagi.',
+  pollClosedNotice:
+    'Polling ini sudah ditutup. Polling tidak menerima jawaban baru atau perubahan lagi.',
 
   manageHeading: 'Kelola polling',
   managementLinkInvalid:
@@ -194,8 +195,8 @@ export const id: Messages = {
   removeSlotRule: (position) => `Hapus aturan ${position}`,
   slotRuleKindLabel: (position) => `Fungsi aturan ${position}`,
   slotRuleKindDisable: 'Nonaktifkan slot-slot ini',
-  slotRuleKindEarlier: 'Catatan: pada beberapa hari perburuan dimulai lebih awal',
-  slotRuleKindLater: 'Catatan: pada beberapa hari perburuan dimulai lebih lambat',
+  slotRuleKindEarlier: 'Catatan: kadang lebih awal',
+  slotRuleKindLater: 'Catatan: kadang lebih lambat',
   slotRuleFrom: (position) => `Mulai paling awal, aturan ${position} (UTC)`,
   slotRuleTo: (position) => `Mulai paling akhir, aturan ${position} (UTC)`,
   slotRuleNoteTime: (position) => `Mulai pukul, aturan ${position} (UTC)`,

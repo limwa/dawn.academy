@@ -72,7 +72,8 @@ export const es: Messages = {
   freeQuestion: '¿Cuándo estás libre para jugar?',
   freeHint:
     'Añade cada tramo en el que estés libre. Una caza dura 30 minutos, así que cuentas para las cazas que caben dentro.',
-  noRowsYet: 'Todavía no has añadido nada. Hasta que añadas una hora, cuentas como Nunca todo el día.',
+  noRowsYet:
+    'Todavía no has añadido nada. Hasta que añadas una hora, cuentas como Nunca todo el día.',
   rowFrom: (position) => `Desde, tramo ${position}`,
   rowTo: (position) => `Hasta, tramo ${position}`,
   rowLevel: (position) => `Con qué frecuencia, tramo ${position}`,
@@ -210,13 +211,14 @@ export const es: Messages = {
   removeSlotRule: (position) => `Quitar la regla ${position}`,
   slotRuleKindLabel: (position) => `Qué hace la regla ${position}`,
   slotRuleKindDisable: 'Desactivar estos horarios',
-  slotRuleKindEarlier: 'Nota: algunos días la caza empieza antes',
-  slotRuleKindLater: 'Nota: algunos días la caza empieza después',
+  slotRuleKindEarlier: 'Nota: a veces empieza antes',
+  slotRuleKindLater: 'Nota: a veces empieza después',
   slotRuleFrom: (position) => `Primer inicio, regla ${position} (UTC)`,
   slotRuleTo: (position) => `Último inicio, regla ${position} (UTC)`,
   slotRuleNoteTime: (position) => `Empieza a las, regla ${position} (UTC)`,
   slotRuleNoteTimeHint: 'Una hora fuera del rango de arriba, de 5 en 5 minutos.',
-  tooManySlotRules: (count, max) => `Hay ${count} reglas. Una encuesta puede tener como máximo ${max}.`,
+  tooManySlotRules: (count, max) =>
+    `Hay ${count} reglas. Una encuesta puede tener como máximo ${max}.`,
   invalidSlotRule: (position) =>
     `La regla ${position} tiene una hora que no es múltiplo de 5 minutos.`,
   noteTimeInsideRange: (position) =>
