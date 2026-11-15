@@ -92,10 +92,16 @@ type Creation = typeof Creation.Type;
 const Step = defineTaggedUnion({
   /** Choosing a name. `saved` is true right after a response was saved. */
   Picking: { saved: Schema.Boolean },
+  /** The name has no response: reading the device's zone and clock for an empty form. */
+  OpeningBlankForm: { entry: RosterEntry },
+  /** The player chose to edit the name's response: it is being fetched. */
   LoadingResponse: { entry: RosterEntry },
   LoadFailed: { entry: RosterEntry },
-  /** The name already has a response: pick another name, or edit it. */
-  Warning: { entry: RosterEntry, form: Form },
+  /**
+   * The name already has a response: pick another name, or edit it. The response is not fetched
+   * until the player chooses to edit it.
+   */
+  Warning: { entry: RosterEntry },
   Responding: { entry: RosterEntry, form: Form },
 });
 type Step = typeof Step.Type;
@@ -202,6 +208,11 @@ export const Message = defineMessageUnion({
     now: Schema.Number,
   },
   FailedLoadResponse: { entryId: Schema.String },
+  CompletedReadDevice: {
+    entryId: Schema.String,
+    deviceTimeZone: Schema.String,
+    now: Schema.Number,
+  },
   ClickedPickAnotherName: {},
   ClickedEditExistingResponse: {},
   ClickedAddRow: {},
@@ -428,6 +439,17 @@ export const LoadResponse = Command.define('LoadResponse', {
       Effect.catchCause(() => Effect.succeed(Message.FailedLoadResponse({ entryId }))),
       Effect.provide(Http.layer),
     ),
+});
+
+/** The device's zone and clock, for the empty form of a name with no response. */
+export const ReadDevice = Command.define('ReadDevice', {
+  args: { entryId: Schema.String },
+  messages: [Message.CompletedReadDevice],
+  execute: ({ entryId }) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      return Message.CompletedReadDevice({ entryId, deviceTimeZone: deviceTimeZone(), now });
+    }),
 });
 
 export const SubmitResponse = Command.define('SubmitResponse', {
@@ -778,6 +800,7 @@ const onResponding = (model: Model, f: (form: Form) => Form): Model =>
   onFound(model, (found) =>
     Step.match(found.step, {
       Picking: () => found,
+      OpeningBlankForm: () => found,
       LoadingResponse: () => found,
       LoadFailed: () => found,
       Warning: () => found,
@@ -917,12 +940,16 @@ export const update = (model: Model, message: Message) =>
             const entry = Array.findFirst(found.roster, (candidate) => candidate.id === id);
             return Option.match(entry, {
               onNone: () => ({ model }),
-              onSome: (picked) => ({
-                model: setStep(model, Step.LoadingResponse({ entry: picked })),
-                commands: [LoadResponse({ code, pin: found.pin, entryId: picked.id })],
-              }),
+              onSome: (picked) =>
+                picked.responded
+                  ? { model: setStep(model, Step.Warning({ entry: picked })) }
+                  : {
+                      model: setStep(model, Step.OpeningBlankForm({ entry: picked })),
+                      commands: [ReadDevice({ entryId: picked.id })],
+                    },
             });
           },
+          OpeningBlankForm: () => ({ model }),
           LoadingResponse: () => ({ model }),
           LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
@@ -933,16 +960,19 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (_code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
+          OpeningBlankForm: () => ({ model }),
           LoadingResponse: ({ entry }) =>
             entry.id !== entryId
               ? { model }
               : {
                   model: setStep(
                     model,
-                    Option.match(response, {
-                      onNone: () => Step.Responding({ entry, form: blankForm(zone, now) }),
-                      onSome: (stored) =>
-                        Step.Warning({ entry, form: formFromStored(stored, zone, now) }),
+                    Step.Responding({
+                      entry,
+                      form: Option.match(response, {
+                        onNone: () => blankForm(zone, now),
+                        onSome: (stored) => formFromStored(stored, zone, now),
+                      }),
                     }),
                   ),
                 },
@@ -955,6 +985,7 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (_code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
+          OpeningBlankForm: () => ({ model }),
           LoadingResponse: ({ entry }) =>
             entry.id === entryId
               ? { model: setStep(model, Step.LoadFailed({ entry })) }
@@ -965,14 +996,30 @@ export const update = (model: Model, message: Message) =>
         }),
       ),
     ClickedPickAnotherName: () => ({ model: setStep(model, Step.Picking({ saved: false })) }),
-    ClickedEditExistingResponse: () =>
+    CompletedReadDevice: ({ entryId, deviceTimeZone: zone, now }) =>
       withFound(model, (_code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
+          OpeningBlankForm: ({ entry }) =>
+            entry.id === entryId
+              ? { model: setStep(model, Step.Responding({ entry, form: blankForm(zone, now) })) }
+              : { model },
           LoadingResponse: () => ({ model }),
           LoadFailed: () => ({ model }),
-          Warning: ({ entry, form }) => ({
-            model: setStep(model, Step.Responding({ entry, form })),
+          Warning: () => ({ model }),
+          Responding: () => ({ model }),
+        }),
+      ),
+    ClickedEditExistingResponse: () =>
+      withFound(model, (code, found) =>
+        Step.match<Update.Return<Model, Message>>(found.step, {
+          Picking: () => ({ model }),
+          OpeningBlankForm: () => ({ model }),
+          LoadingResponse: () => ({ model }),
+          LoadFailed: () => ({ model }),
+          Warning: ({ entry }) => ({
+            model: setStep(model, Step.LoadingResponse({ entry })),
+            commands: [LoadResponse({ code, pin: found.pin, entryId: entry.id })],
           }),
           Responding: () => ({ model }),
         }),
@@ -1014,6 +1061,7 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
+          OpeningBlankForm: () => ({ model }),
           LoadingResponse: () => ({ model }),
           LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
@@ -1049,6 +1097,7 @@ export const update = (model: Model, message: Message) =>
       withFound(model, (code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
+          OpeningBlankForm: () => ({ model }),
           LoadingResponse: () => ({ model }),
           LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
@@ -1715,6 +1764,7 @@ const foundView = (found: Found, language: Language, t: Messages, h: HtmlBuilder
   Step.match(found.step, {
     Picking: ({ saved }) =>
       found.closed ? closedView(found, language, t, h) : rosterPickerView(found, saved, t, h),
+    OpeningBlankForm: () => h.p([], [t.loading]),
     LoadingResponse: () => h.p([], [t.loading]),
     LoadFailed: () =>
       h.div(

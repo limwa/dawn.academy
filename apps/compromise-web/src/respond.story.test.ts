@@ -9,6 +9,7 @@ import {
   LoadResponse,
   Message,
   type Model,
+  ReadDevice,
   SubmitResponse,
   update,
 } from './main';
@@ -52,28 +53,23 @@ const stepOf = (current: Model) => {
 
 const formOf = (current: Model) => {
   const step = stepOf(current);
-  if (step._tag !== 'Responding' && step._tag !== 'Warning') throw new Error('no form');
+  if (step._tag !== 'Responding') throw new Error('no form');
   return step.form;
 };
 
 const evening = [{ from: '18:00', to: '20:30', level: 'always' }] as const;
 
 describe('picking a name', () => {
-  test('a name without a response opens an empty form in the device zone', () => {
+  test('a name without a response opens an empty form in the device zone, asking the server nothing', () => {
     story(
       update,
       given(pollModel()),
       message(Message.ClickedName({ id: 'a' })),
-      Command.expectHas(LoadResponse),
-      model((current) => expect(stepOf(current)._tag).toBe('LoadingResponse')),
+      Command.expectExact(ReadDevice),
+      model((current) => expect(stepOf(current)._tag).toBe('OpeningBlankForm')),
       Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'a',
-          response: Option.none(),
-          deviceTimeZone: 'Europe/Lisbon',
-          now: NOW,
-        }),
+        ReadDevice,
+        Message.CompletedReadDevice({ entryId: 'a', deviceTimeZone: 'Europe/Lisbon', now: NOW }),
       ),
       model((current) => {
         expect(stepOf(current)._tag).toBe('Responding');
@@ -87,11 +83,16 @@ describe('picking a name', () => {
     );
   });
 
-  test('a name with a response warns first, and editing loads the stored rows', () => {
+  test('a name with a response warns first without fetching it, and editing loads the stored rows', () => {
     story(
       update,
       given(pollModel()),
       message(Message.ClickedName({ id: 'b' })),
+      Command.expectNone(),
+      model((current) => expect(stepOf(current)._tag).toBe('Warning')),
+      message(Message.ClickedEditExistingResponse()),
+      Command.expectExact(LoadResponse),
+      model((current) => expect(stepOf(current)._tag).toBe('LoadingResponse')),
       Command.resolve(
         LoadResponse,
         Message.SucceededLoadResponse({
@@ -101,12 +102,29 @@ describe('picking a name', () => {
           now: NOW,
         }),
       ),
-      model((current) => expect(stepOf(current)._tag).toBe('Warning')),
-      message(Message.ClickedEditExistingResponse()),
       model((current) => {
         expect(stepOf(current)._tag).toBe('Responding');
         expect(formOf(current).rows).toEqual(evening);
       }),
+    );
+  });
+
+  test('a response deleted before it was loaded opens an empty form', () => {
+    story(
+      update,
+      given(pollModel()),
+      message(Message.ClickedName({ id: 'b' })),
+      message(Message.ClickedEditExistingResponse()),
+      Command.resolve(
+        LoadResponse,
+        Message.SucceededLoadResponse({
+          entryId: 'b',
+          response: Option.none(),
+          deviceTimeZone: 'UTC',
+          now: NOW,
+        }),
+      ),
+      model((current) => expect(formOf(current)).toMatchObject({ rows: [], timeZone: 'UTC' })),
     );
   });
 
@@ -115,16 +133,8 @@ describe('picking a name', () => {
       update,
       given(pollModel()),
       message(Message.ClickedName({ id: 'b' })),
-      Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'b',
-          response: Option.some({ rows: evening, timeZone: 'Europe/Lisbon' }),
-          deviceTimeZone: 'Europe/Lisbon',
-          now: NOW,
-        }),
-      ),
       message(Message.ClickedPickAnotherName()),
+      Command.expectNone(),
       model((current) => expect(stepOf(current)._tag).toBe('Picking')),
     );
   });
@@ -134,6 +144,7 @@ describe('picking a name', () => {
       update,
       given(pollModel()),
       message(Message.ClickedName({ id: 'b' })),
+      message(Message.ClickedEditExistingResponse()),
       Command.resolve(LoadResponse, Message.FailedLoadResponse({ entryId: 'b' })),
       model((current) => expect(stepOf(current)._tag).toBe('LoadFailed')),
       message(Message.ClickedPickAnotherName()),
@@ -153,6 +164,7 @@ describe('picking a name', () => {
           now: NOW,
         }),
       ),
+      message(Message.CompletedReadDevice({ entryId: 'a', deviceTimeZone: 'UTC', now: NOW })),
       Command.expectNone(),
       model((current) => expect(stepOf(current)._tag).toBe('Picking')),
     );
@@ -171,6 +183,15 @@ describe('picking a name', () => {
         }),
       ),
       model((current) => expect(stepOf(current)._tag).toBe('LoadingResponse')),
+    );
+  });
+
+  test('the device read for another name than the one being opened is ignored', () => {
+    story(
+      update,
+      given(pollModel({ _tag: 'OpeningBlankForm', entry: roster[0] })),
+      message(Message.CompletedReadDevice({ entryId: 'b', deviceTimeZone: 'UTC', now: NOW })),
+      model((current) => expect(stepOf(current)._tag).toBe('OpeningBlankForm')),
     );
   });
 });

@@ -18,7 +18,16 @@ import {
 import { describe, test } from 'vitest';
 
 import { blankForm, formFromStored } from './Form';
-import { FetchPoll, LoadResponse, Message, type Model, SubmitResponse, update, view } from './main';
+import {
+  FetchPoll,
+  LoadResponse,
+  Message,
+  type Model,
+  ReadDevice,
+  SubmitResponse,
+  update,
+  view,
+} from './main';
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0); // Lisbon is UTC+1 on this day
 const roster = [
@@ -81,19 +90,14 @@ describe('the roster picker', () => {
     );
   });
 
-  test('picking a name loads its response, then opens the question', () => {
+  test('picking a name with no response opens the question', () => {
     scene(
       { update, view },
       given(pollModel()),
       click(role('button', { name: /Ana/ })),
       Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'a',
-          response: Option.none(),
-          deviceTimeZone: 'Europe/Lisbon',
-          now: NOW,
-        }),
+        ReadDevice,
+        Message.CompletedReadDevice({ entryId: 'a', deviceTimeZone: 'Europe/Lisbon', now: NOW }),
       ),
       expect(text('When are you free to play?')).toExist(),
     );
@@ -104,6 +108,9 @@ describe('the roster picker', () => {
       { update, view },
       given(pollModel()),
       click(role('button', { name: /Ben/ })),
+      expect(text('This name already has a response.')).toExist(),
+      expect(role('button', { name: 'Pick another name' })).toExist(),
+      click(role('button', { name: 'Edit the existing response' })),
       Command.resolve(
         LoadResponse,
         Message.SucceededLoadResponse({
@@ -113,9 +120,6 @@ describe('the roster picker', () => {
           now: NOW,
         }),
       ),
-      expect(text('This name already has a response.')).toExist(),
-      expect(role('button', { name: 'Pick another name' })).toExist(),
-      click(role('button', { name: 'Edit the existing response' })),
       ...showsTime('From, time 1', '18', '00'),
     );
   });
