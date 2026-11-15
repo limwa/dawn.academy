@@ -1,4 +1,11 @@
-import { CompromiseApi, InvalidPollInput, PollNotFound } from '@dawn.academy/compromise/Api';
+import {
+  CompromiseApi,
+  InvalidPollInput,
+  InvalidTimeZone,
+  NoSuchName,
+  PollNotFound,
+} from '@dawn.academy/compromise/Api';
+import { normalise } from '@dawn.academy/compromise/Availability';
 import { hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import * as Effect from 'effect/Effect';
 import * as HttpApiTest from 'effect/http-api/HttpApiTest';
@@ -6,28 +13,65 @@ import * as HttpServer from 'effect/http/HttpServer';
 import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
-import { makePollHandlers, type NewPoll, type PollStore } from './Handlers.ts';
+import {
+  makePollHandlers,
+  type NewPoll,
+  type PollStore,
+  type StoredResponse,
+} from './Handlers.ts';
+
+interface Held {
+  readonly poll: NewPoll;
+  readonly responses: Map<string, StoredResponse & { firstSubmittedAt: number; lastChangedAt: number }>;
+}
 
 /** An in-memory store standing in for the poll objects. */
 const makeStore = () => {
-  const created = new Map<string, NewPoll>();
+  const created = new Map<string, Held>();
+  const idOf = (index: number) => `id-${index}`;
   const store: PollStore = {
     create: (code, poll) =>
       Effect.sync(() => {
         if (created.has(code)) return false;
-        created.set(code, poll);
+        created.set(code, { poll, responses: new Map() });
         return true;
       }),
     get: (code) =>
       Effect.sync(() => {
-        const poll = created.get(code);
-        return poll === undefined
+        const held = created.get(code);
+        return held === undefined
           ? null
           : {
-              allianceName: poll.allianceName,
-              roster: poll.names.map((name, index) => ({ id: `id-${index}`, name })),
-              responseCount: 0,
+              allianceName: held.poll.allianceName,
+              roster: held.poll.names.map((name, index) => ({
+                id: idOf(index),
+                name,
+                responded: held.responses.has(idOf(index)),
+              })),
+              responseCount: held.responses.size,
             };
+      }),
+    getResponse: (code, entryId) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return { _tag: 'NoSuchPoll' } as const;
+        if (!held.poll.names.some((_, index) => idOf(index) === entryId)) {
+          return { _tag: 'NoSuchName' } as const;
+        }
+        return { _tag: 'Found', response: held.responses.get(entryId) ?? null } as const;
+      }),
+    putResponse: (code, entryId, response, now) =>
+      Effect.sync(() => {
+        const held = created.get(code);
+        if (held === undefined) return 'NoSuchPoll';
+        if (!held.poll.names.some((_, index) => idOf(index) === entryId)) return 'NoSuchName';
+        const before = held.responses.get(entryId);
+        held.responses.set(entryId, {
+          ...response,
+          firstSubmittedAt: before?.firstSubmittedAt ?? now,
+          lastChangedAt: now,
+        });
+        return 'Saved';
       }),
   };
   return { created, store };
@@ -62,7 +106,7 @@ describe('creating a poll', () => {
     );
     expect(result.code).toMatch(/^[a-hj-km-np-z2-9]{6}$/);
     expect(result.managementKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(created.get(result.code)).toMatchObject({
+    expect(created.get(result.code)?.poll).toMatchObject({
       allianceName: 'Dawn',
       pin: '1234',
       names: ['Ana', 'Ben'],
@@ -74,7 +118,7 @@ describe('creating a poll', () => {
     const { code, managementKey } = await run(store, (client) =>
       client.polls.createPoll({ payload }),
     );
-    const stored = created.get(code);
+    const stored = created.get(code)?.poll;
     expect(stored?.managementKeyHash).toBe(await hashManagementKey(managementKey));
     expect(JSON.stringify(stored)).not.toContain(managementKey);
     expect(stored?.pin).toBe('1234');
@@ -139,8 +183,8 @@ describe('reading a poll', () => {
     expect(view).toEqual({
       allianceName: 'Dawn',
       roster: [
-        { id: 'id-0', name: 'Ana' },
-        { id: 'id-1', name: 'Ben' },
+        { id: 'id-0', name: 'Ana', responded: false },
+        { id: 'id-1', name: 'Ben', responded: false },
       ],
       responseCount: 0,
     });
@@ -151,5 +195,143 @@ describe('reading a poll', () => {
       client.polls.getPoll({ params: { code: 'zzzzzz' } }).pipe(Effect.flip),
     );
     expect(error).toBeInstanceOf(PollNotFound);
+  });
+});
+
+const evening = [{ from: '18:00', to: '20:30', level: 'always' }] as const;
+
+/** A poll with two names, ready for responses. */
+const withPoll = async (store: PollStore) =>
+  (await run(store, (client) => client.polls.createPoll({ payload }))).code;
+
+describe('responding', () => {
+  test('a name that has not responded has no response', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const result = await run(store, (client) =>
+      client.polls.getResponse({ params: { code, entryId: 'id-0' } }),
+    );
+    expect(result).toEqual({ response: null });
+  });
+
+  test('the rows and time zone come back as stored, and the roster marks the name as responded', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const { poll, response } = await run(store, (client) =>
+      Effect.gen(function* () {
+        yield* client.polls.submitResponse({
+          params: { code, entryId: 'id-1' },
+          payload: { rows: evening, timeZone: 'Europe/Lisbon' },
+        });
+        return {
+          poll: yield* client.polls.getPoll({ params: { code } }),
+          response: yield* client.polls.getResponse({ params: { code, entryId: 'id-1' } }),
+        };
+      }),
+    );
+    expect(response).toEqual({ response: { rows: evening, timeZone: 'Europe/Lisbon' } });
+    expect(poll.roster.map((entry) => entry.responded)).toEqual([false, true]);
+    expect(poll.responseCount).toBe(1);
+  });
+
+  test('overlapping rows are stored normalised', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    const rows = [
+      { from: '18:00', to: '20:00', level: 'always' },
+      { from: '19:00', to: '21:00', level: 'usually' },
+    ] as const;
+    await run(store, (client) =>
+      client.polls.submitResponse({
+        params: { code, entryId: 'id-0' },
+        payload: { rows, timeZone: 'UTC' },
+      }),
+    );
+    expect(created.get(code)?.responses.get('id-0')?.rows).toEqual(normalise(rows));
+  });
+
+  test('correcting keeps the first-submitted time and moves the last-changed time', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    const submit = (timeZone: string) =>
+      run(store, (client) =>
+        client.polls.submitResponse({
+          params: { code, entryId: 'id-0' },
+          payload: { rows: evening, timeZone },
+        }),
+      );
+    await submit('Europe/Lisbon');
+    const first = created.get(code)?.responses.get('id-0');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await submit('Asia/Tokyo');
+    const second = created.get(code)?.responses.get('id-0');
+    expect(second?.timeZone).toBe('Asia/Tokyo');
+    expect(second?.firstSubmittedAt).toBe(first?.firstSubmittedAt);
+    expect(second!.lastChangedAt).toBeGreaterThan(first!.lastChangedAt);
+    expect(Math.abs(first!.firstSubmittedAt - Date.now())).toBeLessThan(10_000);
+  });
+
+  test('refuses a time zone the platform does not know, and stores nothing', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    const error = await run(store, (client) =>
+      client.polls
+        .submitResponse({
+          params: { code, entryId: 'id-0' },
+          payload: { rows: evening, timeZone: 'Mars/Olympus' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(InvalidTimeZone);
+    expect(created.get(code)?.responses.size).toBe(0);
+  });
+
+  test('refuses more than 24 rows', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      from: `${String(i % 24).padStart(2, '0')}:00`,
+      to: `${String(i % 24).padStart(2, '0')}:05`,
+      level: 'always' as const,
+    }));
+    await expect(
+      run(store, (client) =>
+        client.polls.submitResponse({
+          params: { code, entryId: 'id-0' },
+          payload: { rows, timeZone: 'UTC' },
+        }),
+      ),
+    ).rejects.toBeDefined();
+  });
+
+  test('a name nobody put on the roster fails with a typed NoSuchName', async () => {
+    const { store } = makeStore();
+    const code = await withPoll(store);
+    const error = await run(store, (client) =>
+      client.polls
+        .submitResponse({
+          params: { code, entryId: 'nobody' },
+          payload: { rows: evening, timeZone: 'UTC' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(NoSuchName);
+  });
+
+  test('a code nobody created fails with PollNotFound, for reading and for submitting', async () => {
+    const { store } = makeStore();
+    const reading = await run(store, (client) =>
+      client.polls.getResponse({ params: { code: 'zzzzzz', entryId: 'id-0' } }).pipe(Effect.flip),
+    );
+    const submitting = await run(store, (client) =>
+      client.polls
+        .submitResponse({
+          params: { code: 'zzzzzz', entryId: 'id-0' },
+          payload: { rows: evening, timeZone: 'UTC' },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(reading).toBeInstanceOf(PollNotFound);
+    expect(submitting).toBeInstanceOf(PollNotFound);
   });
 });

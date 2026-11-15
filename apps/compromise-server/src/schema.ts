@@ -1,3 +1,4 @@
+import type { Rows } from '@dawn.academy/compromise/Availability';
 import { defineRelations } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -24,4 +25,26 @@ export const rosterEntry = sqliteTable('roster_entry', {
   position: integer('position').notNull(),
 });
 
-export const relations = defineRelations({ poll, rosterEntry }, () => ({}));
+
+
+/**
+ * At most one per roster entry. Removing the entry removes its response.
+ *
+ * NOTE: A new table needs nothing from objects that woke before it existed: they get it, empty,
+ * with the migration.
+ */
+export const response = sqliteTable('response', {
+  rosterEntryId: text('roster_entry_id')
+    .primaryKey()
+    .references(() => rosterEntry.id, { onDelete: 'cascade' }),
+  /** The rows as entered and normalised, on the player's local clock: `Rows` in `Availability`. */
+  rows: text('rows', { mode: 'json' }).$type<Rows>().notNull(),
+  /** The name of the player's time zone, as the platform knows it. */
+  timeZone: text('time_zone').notNull(),
+  /** Milliseconds since the epoch. Set by the first submission and never changed. */
+  firstSubmittedAt: integer('first_submitted_at').notNull(),
+  /** Milliseconds since the epoch. Set by every submission. */
+  lastChangedAt: integer('last_changed_at').notNull(),
+});
+
+export const relations = defineRelations({ poll, rosterEntry, response }, () => ({}));

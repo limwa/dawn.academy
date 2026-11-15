@@ -20,6 +20,9 @@ export default class Server extends Cloudflare.Worker<Server>()(
     const handlers = makePollHandlers({
       create: (code, poll) => polls.getByName(code).create(poll),
       get: (code) => polls.getByName(code).get(),
+      getResponse: (code, entryId) => polls.getByName(code).getResponse(entryId),
+      putResponse: (code, entryId, response, now) =>
+        polls.getByName(code).putResponse(entryId, response, now),
     });
 
     const api = yield* HttpRouter.toHttpEffect(
