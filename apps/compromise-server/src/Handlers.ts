@@ -15,9 +15,10 @@ import {
   type ResponseBody,
   type RosterEntry,
   TooManyAttempts,
+  TooManyRows,
   WrongPin,
 } from '@dawn.academy/compromise/Api';
-import { normalise } from '@dawn.academy/compromise/Availability';
+import { MAX_ROWS, normalise } from '@dawn.academy/compromise/Availability';
 import { generateManagementKey, hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
 import { claimFreshPollCode } from '@dawn.academy/compromise/PollCode';
 import {
@@ -439,11 +440,13 @@ export const makePlayerHandlers = (store: PollStore) =>
           if (!isTimeZone(payload.timeZone)) {
             return yield* Effect.fail(new InvalidTimeZone({ timeZone: payload.timeZone }));
           }
+          const rows = normalise(payload.rows);
+          if (rows.length > MAX_ROWS) return yield* Effect.fail(new TooManyRows({ max: MAX_ROWS }));
           const now = yield* Clock.currentTimeMillis;
           const result = yield* store.putResponse(
             params.code,
             params.entryId,
-            { rows: normalise(payload.rows), timeZone: payload.timeZone },
+            { rows, timeZone: payload.timeZone },
             now,
           );
           if (result === 'NoSuchPoll') {

@@ -39,6 +39,16 @@ export class InvalidTimeZone extends Schema.TaggedError<InvalidTimeZone>()(
 ) {}
 
 /**
+ * The rows, once normalised, are more than a response may hold. Normalising can split a row that
+ * another one cuts into, so rows that fit as sent may not fit as stored.
+ */
+export class TooManyRows extends Schema.TaggedError<TooManyRows>()(
+  'TooManyRows',
+  { max: Schema.Number },
+  { httpApiStatus: 400 },
+) {}
+
+/**
  * The payload only bounds the raw sizes. The rules themselves live in `validatePollInput`
  * and are enforced by the handler, so a refusal can name what is wrong.
  */
@@ -156,7 +166,8 @@ const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
 /**
  * What a player sends and gets back for one name: the rows as entered, on the player's local
  * clock, and the name of their time zone. The rows may overlap; the server stores them
- * normalised, as `normalise` in `Availability` makes them.
+ * normalised, as `normalise` in `Availability` makes them. At most `MAX_ROWS` are sent, and at most
+ * `MAX_ROWS` are stored once normalised.
  */
 export const ResponseBody = Schema.Struct({
   rows: Rows,
@@ -182,7 +193,7 @@ const submitResponse = HttpApiEndpoint.put('submitResponse', '/polls/:code/respo
   params: entryParams,
   payload: ResponseBody,
   success: Schema.Struct({ saved: Schema.Literal(true) }),
-  error: [PollNotFound, NoSuchName, InvalidTimeZone, PollClosed],
+  error: [PollNotFound, NoSuchName, InvalidTimeZone, TooManyRows, PollClosed],
 });
 /** The results screen of the poll creator: the alliance's name and `Results`, every name included. */
 export const ManagementResults = Schema.Struct({

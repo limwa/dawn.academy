@@ -7,6 +7,7 @@ import {
   PollClosed,
   NoSuchName,
   PollNotFound,
+  TooManyRows,
 } from '@dawn.academy/compromise/Api';
 import { normalise } from '@dawn.academy/compromise/Availability';
 import { hashManagementKey } from '@dawn.academy/compromise/ManagementKey';
@@ -239,6 +240,29 @@ describe('responding', () => {
         }),
       ),
     ).rejects.toBeDefined();
+  });
+
+  test('refuses 24 rows that are more than 24 once normalised, and stores nothing', async () => {
+    const { created, store } = makeStore();
+    const code = await withPoll(store);
+    // A whole day of Always, cut into pieces by 23 short stretches of Usually: 47 rows.
+    const rows = [
+      { from: '00:00', to: '00:00', level: 'always' as const },
+      ...Array.from({ length: 23 }, (_, i) => ({
+        from: `${String(i).padStart(2, '0')}:10`,
+        to: `${String(i).padStart(2, '0')}:20`,
+        level: 'usually' as const,
+      })),
+    ];
+    expect(normalise(rows).length).toBeGreaterThan(24);
+    const error = await run(store, (client) =>
+      client.player
+        .submitResponse({ params: { code, entryId: 'id-0' }, payload: { rows, timeZone: 'UTC' } })
+        .pipe(Effect.flip),
+    );
+    expect(error).toBeInstanceOf(TooManyRows);
+    expect(error).toMatchObject({ max: 24 });
+    expect(created.get(code)?.responses.size).toBe(0);
   });
 
   test('a name nobody put on the roster fails with a typed NoSuchName', async () => {
