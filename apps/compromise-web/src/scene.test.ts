@@ -101,6 +101,19 @@ describe('home', () => {
     );
   });
 
+  test('says to try again in a few minutes when this visitor has created too many polls', () => {
+    scene(
+      { update, view },
+      given(homeModel),
+      type(label('Alliance name'), 'Dawn'),
+      type(label('Roster'), 'Ana\nBen'),
+      type(label('PIN'), '1234'),
+      submit(selector('form')),
+      Command.resolve(CreatePoll, Message.RejectedCreatePollTooMany()),
+      expect(text('Too many attempts, try again in a few minutes.')).toExist(),
+    );
+  });
+
   test('names the duplicate names, each in its own element, and creates nothing', () => {
     scene(
       { update, view },
@@ -115,7 +128,7 @@ describe('home', () => {
   });
 });
 
-const askingModel = (notice: 'None' | 'Wrong' | 'Changed', pin = ''): Model => ({
+const askingModel = (notice: 'None' | 'Wrong' | 'Changed' | 'TooMany', pin = ''): Model => ({
   language: 'en',
   origin,
   page: { _tag: 'Poll', code: 'abc234', lookup: { _tag: 'AskingPin', pin, notice } },
@@ -143,6 +156,16 @@ describe('PIN prompt', () => {
       expect(text('That PIN is not right. Check it and try again.')).toExist(),
       expectAll(all.selector('bdi')).toHaveCount(0),
       expect(label('PIN')).toHaveValue('9999'),
+    );
+  });
+
+  test('says to try again in a few minutes after too many attempts, and still shows nothing about the poll', () => {
+    scene(
+      { update, view },
+      given(askingModel('TooMany', '1234')),
+      expect(text('Too many attempts, try again in a few minutes.')).toExist(),
+      expect(text('That PIN is not right. Check it and try again.')).not.toExist(),
+      expectAll(all.selector('bdi')).toHaveCount(0),
     );
   });
 

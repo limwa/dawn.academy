@@ -67,6 +67,8 @@ const Creation = defineTaggedUnion({
   Creating: {},
   Rejected: { problems: Schema.Array(PollInputProblem) },
   Created: { code: Schema.String, managementKey: Schema.String },
+  /** This visitor has created too many polls in a minute. */
+  TooManyAttempts: {},
   Failed: {},
 });
 type Creation = typeof Creation.Type;
@@ -84,7 +86,7 @@ const Step = defineTaggedUnion({
 type Step = typeof Step.Type;
 
 /** What the PIN prompt says above the field. */
-const PinNotice = Schema.Literals(['None', 'Wrong', 'Changed']);
+const PinNotice = Schema.Literals(['None', 'Wrong', 'Changed', 'TooMany']);
 
 /**
  * A poll link shows nothing about the poll until its PIN is accepted: no alliance name, no roster.
@@ -148,6 +150,7 @@ export const Message = defineMessageUnion({
   SubmittedCreatePoll: {},
   SucceededCreatePoll: { code: Schema.String, managementKey: Schema.String },
   RejectedCreatePoll: { problems: Schema.Array(PollInputProblem) },
+  RejectedCreatePollTooMany: {},
   FailedCreatePoll: {},
   SucceededFetchPoll: {
     allianceName: Schema.String,
@@ -155,7 +158,9 @@ export const Message = defineMessageUnion({
     responseCount: Schema.Number,
     closed: Schema.Boolean,
   },
-  FailedFetchPoll: { reason: Schema.Literals(['WrongPin', 'NoSuchPoll', 'Unavailable']) },
+  FailedFetchPoll: {
+    reason: Schema.Literals(['WrongPin', 'TooManyAttempts', 'NoSuchPoll', 'Unavailable']),
+  },
   LoadedStoredPin: { pin: Schema.Option(Schema.String) },
   UpdatedPinAttempt: { value: Schema.String },
   SubmittedPin: {},
@@ -205,7 +210,12 @@ export type Message = typeof Message.Type;
 
 export const CreatePoll = Command.define('CreatePoll', {
   args: { allianceName: Schema.String, roster: Schema.String, pin: Schema.String },
-  messages: [Message.SucceededCreatePoll, Message.RejectedCreatePoll, Message.FailedCreatePoll],
+  messages: [
+    Message.SucceededCreatePoll,
+    Message.RejectedCreatePoll,
+    Message.RejectedCreatePollTooMany,
+    Message.FailedCreatePoll,
+  ],
   execute: (payload) =>
     Effect.gen(function* () {
       const client = yield* HttpApiClient.make(CompromiseApi);
@@ -215,6 +225,7 @@ export const CreatePoll = Command.define('CreatePoll', {
       Effect.catchTag('InvalidPollInput', ({ problems }) =>
         Effect.succeed(Message.RejectedCreatePoll({ problems })),
       ),
+      Effect.catchTag('TooManyAttempts', () => Effect.succeed(Message.RejectedCreatePollTooMany())),
       Effect.catchCause(() => Effect.succeed(Message.FailedCreatePoll())),
       Effect.provide(Http.layer),
     ),
@@ -303,6 +314,9 @@ export const FetchPoll = Command.define('FetchPoll', {
     }).pipe(
       Effect.catchTag('WrongPin', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'WrongPin' })),
+      ),
+      Effect.catchTag('TooManyAttempts', () =>
+        Effect.succeed(Message.FailedFetchPoll({ reason: 'TooManyAttempts' })),
       ),
       Effect.catchTag('PollNotFound', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
@@ -579,7 +593,7 @@ const succeededFetchPoll = (
 
 const failedFetchPoll = (
   model: Model,
-  reason: 'WrongPin' | 'NoSuchPoll' | 'Unavailable',
+  reason: 'WrongPin' | 'TooManyAttempts' | 'NoSuchPoll' | 'Unavailable',
 ): Update.Return<Model, Message> =>
   onLookup(model, (code, lookup) =>
     Lookup.match<Update.Return<Model, Message>>(lookup, {
@@ -588,6 +602,16 @@ const failedFetchPoll = (
       Opening: ({ pin, remembered }) => {
         if (reason === 'NoSuchPoll') return { model: setLookup(model, Lookup.NoSuchPoll()) };
         if (reason === 'Unavailable') return { model: setLookup(model, Lookup.Unavailable()) };
+        // The poll refuses every PIN for a few minutes, or this visitor tried too fast. A remembered
+        // PIN is kept: it may well be the right one, and it will do once the wait is over.
+        if (reason === 'TooManyAttempts') {
+          return {
+            model: setLookup(
+              model,
+              Lookup.AskingPin({ pin: remembered ? '' : pin, notice: 'TooMany' }),
+            ),
+          };
+        }
         // The PIN that used to work does not any more: it was changed. Back to the prompt.
         return remembered
           ? {
@@ -732,6 +756,7 @@ export const update = (model: Model, message: Message) =>
     RejectedCreatePoll: ({ problems }) => ({
       model: setCreation(model, Creation.Rejected({ problems })),
     }),
+    RejectedCreatePollTooMany: () => ({ model: setCreation(model, Creation.TooManyAttempts()) }),
     FailedCreatePoll: () => ({ model: setCreation(model, Creation.Failed()) }),
     SucceededFetchPoll: ({ allianceName, roster, responseCount, closed }) =>
       succeededFetchPoll(model, { allianceName, roster, responseCount, closed }),
@@ -996,6 +1021,7 @@ const creationView = (creation: Creation, t: Messages, h: HtmlBuilder<Message>):
         ],
       ),
     Created: () => h.empty,
+    TooManyAttempts: () => h.p([h.Role('alert')], [t.tooManyAttempts]),
     Failed: () => h.p([h.Role('alert')], [t.createFailed]),
   });
 
@@ -1027,6 +1053,7 @@ const homeView = (
     Creating: () => formView(home, t, h),
     Rejected: () => formView(home, t, h),
     Created: ({ code, managementKey }) => createdView(code, managementKey, origin, t, h),
+    TooManyAttempts: () => formView(home, t, h),
     Failed: () => formView(home, t, h),
   });
 
@@ -1159,7 +1186,13 @@ const pinPromptView = (
         ? h.empty
         : h.p(
             [h.Role('alert'), h.Class('border border-red-700 p-3')],
-            [asking.notice === 'Wrong' ? t.wrongPin : t.pinChanged],
+            [
+              asking.notice === 'Wrong'
+                ? t.wrongPin
+                : asking.notice === 'TooMany'
+                  ? t.tooManyAttempts
+                  : t.pinChanged,
+            ],
           ),
       h.label([h.For('poll-pin')], [t.pinLabel]),
       h.p([h.Id('poll-pin-hint'), h.Class('text-sm')], [t.pinPromptHint]),

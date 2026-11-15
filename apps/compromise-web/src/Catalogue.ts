@@ -49,6 +49,8 @@ export interface Messages {
   readonly openPollButton: string;
   readonly wrongPin: string;
   readonly pinChanged: string;
+  /** Said for a visitor who tried too many PINs or created too many polls, and for a poll that refuses every PIN for a while. */
+  readonly tooManyAttempts: string;
 
   readonly noSuchPoll: string;
   readonly pollUnavailable: string;
@@ -108,6 +110,8 @@ export interface Messages {
 
   readonly openingHeading: string;
   readonly pollIsOpen: string;
+  /** When a poll nobody uses deletes itself. `date` is a day in UTC. */
+  readonly deletesOn: (date: string) => string;
   readonly pollIsClosed: string;
   readonly openMeans: string;
   readonly closedMeans: string;
@@ -225,6 +229,7 @@ const en: Messages = {
   openPollButton: 'Open poll',
   wrongPin: 'That PIN is not right. Check it and try again.',
   pinChanged: 'The PIN has changed. Enter the new PIN.',
+  tooManyAttempts: 'Too many attempts, try again in a few minutes.',
 
   noSuchPoll: 'No such poll',
   pollUnavailable: 'Could not load the poll. Try again later.',
@@ -290,6 +295,8 @@ const en: Messages = {
 
   openingHeading: 'Taking responses',
   pollIsOpen: 'The poll is open.',
+  deletesOn: (date) =>
+    `This poll deletes itself on ${date} (UTC) if nobody submits or changes a response, or opens this page, before then. Closing the poll does not change this.`,
   pollIsClosed: 'The poll is closed.',
   openMeans: 'Players can respond and correct their responses.',
   closedMeans:

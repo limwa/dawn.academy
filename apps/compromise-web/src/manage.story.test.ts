@@ -28,6 +28,7 @@ const poll = {
     { id: 'b', name: 'Ben', responded: false },
   ],
   responseCount: 1,
+  deletesAt: Date.UTC(2027, 4, 12),
 };
 
 const loading: Model = init('abc234', 's3cret').model;
@@ -371,6 +372,23 @@ describe('deleting the poll', () => {
       message(Message.ClickedConfirmDeletePoll()),
       Command.expectNone(),
       model((current) => expect(current.load._tag).toBe('Ready')),
+    );
+  });
+});
+
+describe('the date the poll deletes itself', () => {
+  test('is what the server says, and a re-read moves it', () => {
+    const later = Date.UTC(2027, 5, 1);
+    story(
+      update,
+      given(ready()),
+      model((current) => {
+        expect(readyOf(current).deletesAt).toBe(poll.deletesAt);
+      }),
+      message(Message.LoadedPoll({ ...poll, deletesAt: later })),
+      model((current) => {
+        expect(readyOf(current).deletesAt).toBe(later);
+      }),
     );
   });
 });

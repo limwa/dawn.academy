@@ -31,6 +31,9 @@ const response = {
   lastChangedAt: Date.UTC(2026, 10, 16, 9, 5),
 };
 
+/** The poll deletes itself on this day, which the management page names in UTC. */
+const deletesAt = Date.UTC(2027, 4, 12, 23, 30);
+
 const roster = [
   { id: 'a', name: 'Ana', responded: true },
   { id: 'b', name: 'Ben', responded: false },
@@ -55,6 +58,7 @@ const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Mo
           closed: false,
           roster,
           responseCount: 1,
+          deletesAt,
           settings: { allianceName: 'Dawn', pin: '1234', status: { _tag: 'Idle' } },
           newName: { value: '', status: { _tag: 'Idle' } },
           renaming: Option.none(),
@@ -71,6 +75,18 @@ const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Mo
 });
 
 describe('the management page', () => {
+  test('says on which date the poll deletes itself, and what moves it', () => {
+    scene(
+      { update, view },
+      given(manageModel()),
+      expect(
+        text(
+          'This poll deletes itself on May 12, 2027 (UTC) if nobody submits or changes a response, or opens this page, before then. Closing the poll does not change this.',
+        ),
+      ).toExist(),
+    );
+  });
+
   test('shows the sections: opening, responses, roster, settings with the current PIN, links', () => {
     scene(
       { update, view },
@@ -145,6 +161,7 @@ describe('settings', () => {
           closed: false,
           roster,
           responseCount: 1,
+          deletesAt,
         }),
       ),
       expect(text('Saved.')).toExist(),

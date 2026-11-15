@@ -107,6 +107,23 @@ describe('creating a poll', () => {
     );
   });
 
+  test('too many polls from this visitor says to try again later, and the form stays as typed', () => {
+    story(
+      update,
+      given(homeModel),
+      ...fillIn,
+      message(Message.SubmittedCreatePoll()),
+      Command.resolve(CreatePoll, Message.RejectedCreatePollTooMany()),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          allianceName: 'Dawn',
+          creation: { _tag: 'TooManyAttempts' },
+        });
+      }),
+    );
+  });
+
   test('the server can refuse what the browser accepted', () => {
     story(
       update,
@@ -257,6 +274,40 @@ describe('opening a poll link', () => {
       model((current) => {
         expect(current.page).toMatchObject({
           lookup: { _tag: 'AskingPin', pin: '9999', notice: 'Wrong' },
+        });
+      }),
+    );
+  });
+
+  test('too many attempts keeps the prompt, with its own notice, and remembers nothing', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.none() })),
+      message(Message.UpdatedPinAttempt({ value: '1234' })),
+      message(Message.SubmittedPin()),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'TooManyAttempts' })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          lookup: { _tag: 'AskingPin', pin: '1234', notice: 'TooMany' },
+        });
+      }),
+    );
+  });
+
+  test('too many attempts does not forget a remembered PIN: it may be the right one', () => {
+    story(
+      update,
+      given(homeModel),
+      openPoll(),
+      Command.resolve(ReadStoredPin, Message.LoadedStoredPin({ pin: Option.some('1234') })),
+      Command.resolve(FetchPoll, Message.FailedFetchPoll({ reason: 'TooManyAttempts' })),
+      Command.expectNone(),
+      model((current) => {
+        expect(current.page).toMatchObject({
+          lookup: { _tag: 'AskingPin', pin: '', notice: 'TooMany' },
         });
       }),
     );

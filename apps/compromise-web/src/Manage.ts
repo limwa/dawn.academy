@@ -23,6 +23,7 @@ import {
   buttonStyle,
   dangerButtonStyle,
   fieldStyle,
+  formatUtcDate,
   linkStyle,
   linkView,
   playerName,
@@ -76,6 +77,8 @@ const Ready = Schema.Struct({
   closed: Schema.Boolean,
   roster: Schema.Array(RosterEntry),
   responseCount: Schema.Number,
+  /** When the poll deletes itself: milliseconds since the epoch. */
+  deletesAt: Schema.Number,
   /** What is typed in the settings form, which starts as what the server holds. */
   settings: Schema.Struct({
     allianceName: Schema.String,
@@ -118,6 +121,7 @@ export const Message = defineMessageUnion({
     closed: Schema.Boolean,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    deletesAt: Schema.Number,
   },
   FailedLoadPoll: { reason: Schema.Literals(['WrongKey', 'NoSuchPoll', 'Unavailable']) },
   FailedAction: {},
@@ -330,6 +334,7 @@ const readyFrom = (poll: {
   closed: boolean;
   roster: ReadonlyArray<RosterEntry>;
   responseCount: number;
+  deletesAt: number;
 }): Ready => ({
   ...poll,
   settings: { allianceName: poll.allianceName, pin: poll.pin, status: FormStatus.Idle() },
@@ -396,6 +401,7 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
             closed: poll.closed,
             roster: poll.roster,
             responseCount: poll.responseCount,
+            deletesAt: poll.deletesAt,
           }),
         }),
         Deleted: () => ({ model }),
@@ -740,7 +746,12 @@ const linksSection = (model: Model, origin: string, t: Messages, h: HtmlBuilder<
     ],
   );
 
-const openingSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Html =>
+const openingSection = (
+  ready: Ready,
+  t: Messages,
+  language: Language,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.section(
     [h.Class(sectionStyle)],
     [
@@ -755,6 +766,7 @@ const openingSection = (ready: Ready, t: Messages, h: HtmlBuilder<Message>): Htm
         ],
         [ready.closed ? t.reopenPoll : t.closePoll],
       ),
+      h.p([h.Class('text-sm')], [t.deletesOn(formatUtcDate(ready.deletesAt, language))]),
     ],
   );
 
@@ -1160,7 +1172,7 @@ export const view = defineView<
         [
           h.h2([h.Class(h1Style)], [ready.allianceName]),
           ready.actionFailed ? h.p([h.Role('alert')], [t.actionFailed]) : h.empty,
-          openingSection(ready, t, h),
+          openingSection(ready, t, language, h),
           responsesSection(ready, t, h),
           rosterSection(ready, t, h),
           settingsSection(ready, t, h),

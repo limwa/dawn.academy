@@ -2,7 +2,7 @@ import type { PollInputProblem } from '@dawn.academy/compromise/PollInput';
 import { Array, Match } from 'effect';
 import type { Html, HtmlBuilder } from 'foldkit/html';
 
-import type { Messages } from './Catalogue';
+import type { Language, Messages } from './Catalogue';
 
 /**
  * Presentation that more than one screen uses. Each helper is generic over the Message of the view
@@ -15,6 +15,15 @@ export const secondaryButtonStyle = 'border border-black px-4 py-2';
 export const dangerButtonStyle = 'bg-red-700 text-white px-4 py-2';
 export const mainStyle = 'mx-auto flex max-w-md flex-col gap-4 p-6';
 export const fieldStyle = 'border p-2';
+
+/** The day, in UTC, of an instant (milliseconds since the epoch), in the language's own words. */
+export const formatUtcDate = (instant: number, language: Language): string =>
+  new Intl.DateTimeFormat(language, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(instant));
 
 /** A player name always sits in an element of its own, isolated from the text around it. */
 export const playerName = <M>(name: string, h: HtmlBuilder<M>): Html => h.bdi([], [name]);
