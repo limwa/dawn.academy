@@ -65,8 +65,8 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
       const onExpire = yield* Alchemy.makeCallback(
         'expire',
         Effect.fn(function* (_payload: Record<string, never>) {
-          yield* state.storage.deleteAll();
           yield* state.storage.deleteAlarm();
+          yield* state.storage.deleteAll();
           yield* state.abort('The poll expired and its storage was deleted', {
             retryAlarm: false,
           });
@@ -494,10 +494,11 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           Effect.gen(function* () {
             if ((yield* pollRow()) === undefined) return 'NoSuchPoll' as const;
             // The timer first: `deleteAll()` does not clear a pending alarm, and one left behind
-            // would wake the emptied object later.
+            // would wake the emptied object later. Clearing the alarm writes the platform's own
+            // record of it, so it comes before `deleteAll()`, which then takes that record too.
             yield* onExpire.cancel(EXPIRY_JOB);
-            yield* state.storage.deleteAll();
             yield* state.storage.deleteAlarm();
+            yield* state.storage.deleteAll();
             return 'Deleted' as const;
           }).pipe(Effect.provideContext(runtime), Effect.orDie),
       };
