@@ -18,6 +18,12 @@
       "import": "./dist/Placeholder.js",
       "default": "./dist/Placeholder.js"
     },
+    "./Selection": {
+      "@dawn.academy/source": "./src/Selection.ts",
+      "types": "./dist/Selection.d.ts",
+      "import": "./dist/Selection.js",
+      "default": "./dist/Selection.js"
+    },
     "./PollCode": {
       "@dawn.academy/source": "./src/PollCode.ts",
       "types": "./dist/PollCode.d.ts",
