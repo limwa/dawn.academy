@@ -8,8 +8,10 @@ This repository is a `pnpm` + `Nx` monorepo.
   - `apps/marketing/`: Astro marketing site (`Cloudflare.Website.Astro`).
   - `apps/web/`: Foldkit web app (`Cloudflare.Website.Foldkit`).
   - `apps/server/`: Cloudflare Worker (`Cloudflare.Worker`).
+  - `apps/compromise-web/`: Foldkit web app for compromise, served at `compromise.dawn.academy` on `prod`. Its `src/worker.ts` forwards `/api/*` to `compromise-server`.
+  - `apps/compromise-server/`: Cloudflare Worker for compromise. Serves the HTTP API and hosts one SQLite-backed `Poll` Durable Object per poll, queried with Drizzle.
 - `alchemy/` (`@dawn.academy/alchemy`) holds the Alchemy stack that deploys every app.
-- `packages/` is reserved for shared libraries.
+- `packages/` holds shared libraries. `packages/compromise/` (`@dawn.academy/compromise`) has compromise's domain logic and its HTTP API contract.
 - Root workspace config lives in `nx.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json`.
 - Nix shell files (`flake.nix`, `shell.nix`) provide Node.js and pnpm.
 
@@ -24,6 +26,8 @@ All apps deploy from one Alchemy stack in `alchemy/alchemy.run.ts`, following Al
 - Alchemy keeps local state, logs and bundles in `alchemy/.alchemy/`, which is gitignored.
 - Stages: `prod` is production. `alchemy dev` defaults to `dev_$USER` and `alchemy deploy` to `live_$USER`. Production-only settings branch on `yield* Alchemy.Stage`. On `prod`, the web app is served at `app.dawn.academy`, and the `dawn.academy` zone must exist in the Cloudflare account. Other stages leave `domain` unset; passing `null` would detach every custom domain.
 - Cloudflare resources come from `@alchemy.run/cloudflare` (`import * as Cloudflare from '@alchemy.run/cloudflare'`); `alchemy` itself provides `Stack` and `Stage`. Install `@alchemy.run/cloudflare` in every package that imports it.
+- compromise's website has a custom Worker entry (`main: 'src/worker.ts'`) and `assets: { runWorkerFirst: ['/api/*'] }`. Setting `assets` replaces Alchemy's client-only default, so `notFoundHandling: 'single-page-application'` is repeated there. The page's `<script src>` in `index.html` is absolute, because a relative one breaks a hard reload of `/poll/<code>`.
+- The `Poll` Durable Object (`apps/compromise-server/src/Poll.ts`) applies the committed Drizzle migrations in `apps/compromise-server/drizzle/` when it wakes. The path given to `Cloudflare.SqlMigrations` is a literal relative to `alchemy/`, the directory Alchemy runs in. After changing `src/schema.ts`, run `pnpm --filter @dawn.academy/compromise-server generate` and commit the output. The `Poll` class name is permanent once polls exist.
 - Upgrade `effect`, Foldkit and the Alchemy packages together, so that a single `effect` version satisfies every peer. Foldkit and its `@foldkit/*` packages need `effect` `~4.1.0`, and alchemy and `@alchemy.run/*` need `^4.1.0`, so the catalog pins `effect` and `@effect/platform-browser` to one exact version (currently `4.1.4`), which satisfies both ranges. Do not add an override for `@effect/sql-sqlite-do`. Alchemy packages are pinned to one exact beta, because they peer on each other's exact version. After upgrading, check `pnpm peers check` and that `pnpm-lock.yaml` resolves one version of `effect`.
 
 ## TypeScript

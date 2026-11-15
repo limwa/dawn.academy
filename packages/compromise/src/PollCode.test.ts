@@ -37,12 +37,19 @@ describe('PollCode', () => {
     expect(decode('abc234')).toBe('abc234');
   });
 
-  test.each(['abc23', 'abc2345', 'ABC234', 'abc230', 'abco34', 'abc134', 'abcl34', 'abci34', 'ab-234'])(
-    'rejects %s',
-    (code) => {
-      expect(() => decode(code)).toThrow();
-    },
-  );
+  test.each([
+    'abc23',
+    'abc2345',
+    'ABC234',
+    'abc230',
+    'abco34',
+    'abc134',
+    'abcl34',
+    'abci34',
+    'ab-234',
+  ])('rejects %s', (code) => {
+    expect(() => decode(code)).toThrow();
+  });
 });
 
 describe('claimFreshPollCode', () => {

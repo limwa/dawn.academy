@@ -29,7 +29,8 @@ export default Alchemy.Stack(
       // A small Worker entry forwards everything under `/api/` to the server.
       main: 'src/worker.ts',
       env: { SERVER: compromiseServer },
-      assets: { runWorkerFirst: ['/api/*'] },
+      // Setting assets replaces the client-only default, so keep the single-page fallback.
+      assets: { runWorkerFirst: ['/api/*'], notFoundHandling: 'single-page-application' },
       ...(isProduction && { domain: 'compromise.dawn.academy' }),
     });
 

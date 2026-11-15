@@ -13,6 +13,7 @@
     ".nx/workspace-data",
     "pnpm-lock.yaml",
     "**/CHANGELOG.md",
-    "**/FOLDKIT.md"
+    "**/FOLDKIT.md",
+    "**/drizzle/**"
   ]
 }

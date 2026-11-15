@@ -65,7 +65,7 @@ export const CreatePoll = Command.define('CreatePoll', {
       const { code } = yield* client.polls.createPoll({ payload: { allianceName } });
       return Message.SucceededCreatePoll({ code });
     }).pipe(
-      Effect.catch(() => Effect.succeed(Message.FailedCreatePoll())),
+      Effect.catchCause(() => Effect.succeed(Message.FailedCreatePoll())),
       Effect.provide(Http.layer),
     ),
 });
@@ -82,7 +82,7 @@ export const FetchPoll = Command.define('FetchPoll', {
       Effect.catchTag('PollNotFound', () =>
         Effect.succeed(Message.FailedFetchPoll({ reason: 'NoSuchPoll' })),
       ),
-      Effect.catch(() => Effect.succeed(Message.FailedFetchPoll({ reason: 'Unavailable' }))),
+      Effect.catchCause(() => Effect.succeed(Message.FailedFetchPoll({ reason: 'Unavailable' }))),
       Effect.provide(Http.layer),
     ),
 });

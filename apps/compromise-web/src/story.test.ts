@@ -1,6 +1,6 @@
 import { Option } from 'effect';
-import type { Url } from 'foldkit/url';
 import { Command, given, message, model, story } from 'foldkit/story';
+import type { Url } from 'foldkit/url';
 import { describe, expect, test } from 'vitest';
 
 import { CreatePoll, FetchPoll, Message, type Model, update } from './main';
@@ -83,7 +83,11 @@ describe('opening a poll link', () => {
       message(Message.ChangedUrl({ url: urlTo('/poll/abc234') })),
       Command.expectHas(FetchPoll),
       model((current) => {
-        expect(current.page).toMatchObject({ _tag: 'Poll', code: 'abc234', lookup: { _tag: 'Loading' } });
+        expect(current.page).toMatchObject({
+          _tag: 'Poll',
+          code: 'abc234',
+          lookup: { _tag: 'Loading' },
+        });
       }),
       Command.resolve(FetchPoll, Message.SucceededFetchPoll({ allianceName: 'Dawn' })),
       model((current) => {

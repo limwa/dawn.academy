@@ -1,8 +1,8 @@
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as HttpApiBuilder from 'effect/http-api/HttpApiBuilder';
 import * as HttpApiTest from 'effect/http-api/HttpApiTest';
 import * as HttpServer from 'effect/http/HttpServer';
+import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
 import { CompromiseApi, PollNotFound } from './Api.js';
@@ -27,9 +27,7 @@ const handlers = HttpApiBuilder.group(CompromiseApi, 'polls', (group) =>
 
 const makeClient = HttpApiTest.groups(CompromiseApi, ['polls']);
 
-const run = <A, E>(
-  f: (client: Effect.Success<typeof makeClient>) => Effect.Effect<A, E>,
-) =>
+const run = <A, E>(f: (client: Effect.Success<typeof makeClient>) => Effect.Effect<A, E>) =>
   Effect.runPromise(
     makeClient.pipe(
       Effect.flatMap(f),

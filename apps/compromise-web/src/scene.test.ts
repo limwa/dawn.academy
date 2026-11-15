@@ -1,4 +1,15 @@
-import { Command, expect, given, label, role, scene, selector, submit, text, type } from 'foldkit/scene';
+import {
+  Command,
+  expect,
+  given,
+  label,
+  role,
+  scene,
+  selector,
+  submit,
+  text,
+  type,
+} from 'foldkit/scene';
 import { describe, test } from 'vitest';
 
 import { CreatePoll, Message, type Model, update, view } from './main';
