@@ -20,6 +20,7 @@ import {
   makeManagementHandlers,
   makePlayerHandlers,
   makePollHandlers,
+  noVisitorLimits,
   type PollStore,
 } from './Handlers.ts';
 import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
@@ -41,7 +42,7 @@ const run = <A, E>(
       Effect.flatMap(f),
       Effect.provide(
         Layer.mergeAll(
-          makePollHandlers(store),
+          makePollHandlers(store, noVisitorLimits),
           makePlayerHandlers(store).pipe(Layer.provide(openGate)),
           makeManagementHandlers(store).pipe(Layer.provide(openManagementGate)),
           openGate,
@@ -91,8 +92,8 @@ describe('creating a poll', () => {
     const first = await run(store, (client) => client.polls.createPoll({ payload }));
     const flaky: PollStore = {
       ...store,
-      create: (code, poll) =>
-        code === first.code ? Effect.succeed(false) : store.create(code, poll),
+      create: (code, poll, at) =>
+        code === first.code ? Effect.succeed(false) : store.create(code, poll, at),
     };
     const second = await run(flaky, (client) => client.polls.createPoll({ payload }));
     expect(second.code).not.toBe(first.code);
@@ -286,6 +287,7 @@ describe('reading the poll to manage it', () => {
     );
     expect(managed).toEqual({
       allianceName: 'Dawn',
+      deletesAt: expect.any(Number),
       pin: '1234',
       closed: false,
       roster: [

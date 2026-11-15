@@ -1,13 +1,15 @@
 import { validateRosterName } from '@dawn.academy/compromise/PollInput';
 import * as Effect from 'effect/Effect';
 
+import { deletesAt } from './Expiry.ts';
 import {
-  decideAccess,
+  evaluateAccess,
   type NewPoll,
   type PollStore,
   type RosterChange,
   type StoredResponse,
 } from './Handlers.ts';
+import { freshGuard, type PinGuard } from './PinGuard.ts';
 
 /** A response as the in-memory store holds it, with the times it was stored at. */
 export type HeldResponse = StoredResponse & { firstSubmittedAt: number; lastChangedAt: number };
@@ -22,11 +24,29 @@ export interface Held {
   /** How many identifiers were handed out, so that none repeats. */
   issued: number;
   closed: boolean;
+  /** What the poll remembers about wrong PINs. */
+  guard: PinGuard;
 }
 
 /** An in-memory store standing in for the poll objects, for tests. */
 export const makeInMemoryPollStore = () => {
   const created = new Map<string, Held>();
+  /**
+   * The timer of each poll: when it deletes itself (milliseconds since the epoch). It stands in for
+   * the alarm of the poll's object, which is set by the same activity and cleared with the poll.
+   */
+  const timers = new Map<string, number>();
+  /** Activity: the poll deletes itself 180 days from `now`. */
+  const touch = (code: string, now: number) => timers.set(code, deletesAt(now));
+  /** What the alarm does when it goes off at `now`: deletes every poll whose time has come. */
+  const fireExpiry = (now: number) => {
+    for (const [code, due] of timers) {
+      if (due <= now) {
+        created.delete(code);
+        timers.delete(code);
+      }
+    }
+  };
   /**
    * How many times the poll was reached past the gate: every store method but `create` and the
    * gate's own `checkAccess`. `get` counts the reads that are not management ones.
@@ -47,22 +67,31 @@ export const makeInMemoryPollStore = () => {
   });
 
   const store: PollStore = {
-    create: (code, poll) =>
+    create: (code, poll, now) =>
       Effect.sync(() => {
         if (created.has(code)) return false;
+        touch(code, now);
         created.set(code, {
           poll,
           roster: poll.names.map((name, index) => ({ id: `id-${index}`, name })),
           issued: poll.names.length,
           responses: new Map(),
           closed: false,
+          guard: freshGuard,
         });
         return true;
       }),
-    checkAccess: (code, presented) =>
+    checkAccess: (code, presented, now) =>
       Effect.sync(() => {
         const held = created.get(code);
-        return held === undefined ? 'missing' : decideAccess(held.poll, presented);
+        if (held === undefined) return 'missing';
+        const { decision, guard } = evaluateAccess(
+          { ...held.poll, guard: held.guard },
+          presented,
+          now,
+        );
+        held.guard = guard;
+        return decision;
       }),
     get: touching((code) =>
       Effect.sync(() => {
@@ -112,6 +141,7 @@ export const makeInMemoryPollStore = () => {
         if (held === undefined) return 'NoSuchPoll';
         if (entryOf(held, entryId) === undefined) return 'NoSuchName';
         if (held.closed) return 'Closed';
+        touch(code, now);
         const before = held.responses.get(entryId);
         held.responses.set(entryId, {
           ...response,
@@ -121,18 +151,19 @@ export const makeInMemoryPollStore = () => {
         return 'Saved';
       }),
     ),
-    getManaged: touching((code) =>
+    getManaged: touching((code, now) =>
       Effect.sync(() => {
         const held = created.get(code);
-        return held === undefined
-          ? null
-          : {
-              allianceName: held.poll.allianceName,
-              pin: held.poll.pin,
-              closed: held.closed,
-              roster: held.roster.map((entry) => publicEntry(held, entry)),
-              responseCount: held.responses.size,
-            };
+        if (held === undefined) return null;
+        touch(code, now);
+        return {
+          allianceName: held.poll.allianceName,
+          pin: held.poll.pin,
+          closed: held.closed,
+          roster: held.roster.map((entry) => publicEntry(held, entry)),
+          responseCount: held.responses.size,
+          deletesAt: deletesAt(now),
+        };
       }),
     ),
     updateSettings: touching((code, settings) =>
@@ -208,8 +239,11 @@ export const makeInMemoryPollStore = () => {
       }),
     ),
     remove: touching((code) =>
-      Effect.sync(() => (created.delete(code) ? 'Deleted' : 'NoSuchPoll')),
+      Effect.sync(() => {
+        timers.delete(code);
+        return created.delete(code) ? 'Deleted' : 'NoSuchPoll';
+      }),
     ),
   };
-  return { created, calls, store };
+  return { created, timers, fireExpiry, calls, store };
 };

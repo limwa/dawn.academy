@@ -12,6 +12,7 @@ import {
   PollNotFound,
   type ResponseBody,
   type RosterEntry,
+  TooManyAttempts,
   WrongPin,
 } from '@dawn.academy/compromise/Api';
 import { normalise } from '@dawn.academy/compromise/Availability';
@@ -30,6 +31,8 @@ import * as HttpApiBuilder from 'effect/http-api/HttpApiBuilder';
 import * as HttpRouter from 'effect/http/HttpRouter';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as Layer from 'effect/Layer';
+
+import { isLocked, recordWrongPin, type PinGuard } from './PinGuard.ts';
 
 /** A poll as it is first stored. */
 export interface NewPoll {
@@ -51,6 +54,8 @@ export interface StoredPoll {
 /** A poll as the poll creator reads it: what a player reads, and the PIN. */
 export interface StoredManagedPoll extends StoredPoll {
   readonly pin: string;
+  /** When the poll deletes itself, in milliseconds since the epoch. */
+  readonly deletesAt: number;
 }
 
 /** What a request brought to prove it may open a poll. The management secret is only ever handled as its hash. */
@@ -59,23 +64,43 @@ export interface PresentedCredentials {
   readonly managementKeyHash: string | undefined;
 }
 
-/** The three answers to "may this request open that poll?". A missing poll is not a refusal. */
-export type AccessDecision = 'granted' | 'refused' | 'missing';
+/**
+ * The four answers to "may this request open that poll?". A missing poll is not a refusal, and a
+ * poll that has received too many wrong PINs is not one either: it is `locked`, whatever PIN came.
+ */
+export type AccessDecision = 'granted' | 'refused' | 'locked' | 'missing';
 
 /**
- * The one rule for opening a poll: its PIN, or its management secret. Nothing empty ever matches,
- * so a poll stored before PINs existed and a request that sent nothing cannot meet in the middle.
+ * The one rule for opening a poll, shared by the poll's object and the in-memory store of the
+ * tests: its management secret, or its PIN. The management secret always opens it and is never
+ * counted. A PIN is not even looked at while the poll is locked. Otherwise a wrong PIN is
+ * counted against the poll, and the guard that results is the one to store.
+ *
+ * Nothing empty ever matches, so a poll stored before PINs existed and a request that sent nothing
+ * cannot meet in the middle. A request with no PIN is not an attempt and counts for nothing.
  */
-export const decideAccess = (
-  poll: { readonly pin: string; readonly managementKeyHash: string },
+export const evaluateAccess = (
+  poll: {
+    readonly pin: string;
+    readonly managementKeyHash: string;
+    readonly guard: PinGuard;
+  },
   presented: PresentedCredentials,
-): 'granted' | 'refused' =>
-  (presented.pin !== undefined && presented.pin !== '' && presented.pin === poll.pin) ||
-  (presented.managementKeyHash !== undefined &&
+  now: number,
+): { readonly decision: 'granted' | 'refused' | 'locked'; readonly guard: PinGuard } => {
+  const { guard } = poll;
+  if (
+    presented.managementKeyHash !== undefined &&
     presented.managementKeyHash !== '' &&
-    presented.managementKeyHash === poll.managementKeyHash)
-    ? 'granted'
-    : 'refused';
+    presented.managementKeyHash === poll.managementKeyHash
+  ) {
+    return { decision: 'granted', guard };
+  }
+  if (presented.pin === undefined || presented.pin === '') return { decision: 'refused', guard };
+  if (isLocked(guard, now)) return { decision: 'locked', guard };
+  if (poll.pin !== '' && presented.pin === poll.pin) return { decision: 'granted', guard };
+  return { decision: 'refused', guard: recordWrongPin(guard, now) };
+};
 
 /** A response as a player sees it: the times it was stored at never leave the poll. */
 export type StoredResponse = ResponseBody;
@@ -109,16 +134,21 @@ export interface ResultsSource {
 
 /** Where polls live. In production, one Durable Object per code. */
 export interface PollStore {
-  /** Resolves to false, storing nothing, when the code is already in use. */
-  readonly create: (code: string, poll: NewPoll) => Effect.Effect<boolean>;
+  /**
+   * Resolves to false, storing nothing, when the code is already in use. `now` (milliseconds since
+   * the epoch) starts the 180 days after which a poll nobody uses deletes itself.
+   */
+  readonly create: (code: string, poll: NewPoll, now: number) => Effect.Effect<boolean>;
   /**
    * Whether the credentials open this poll. Resolves to 'missing' for a code nobody created, which
    * is not the same as 'refused': a code's existence is not secret, only the poll's contents are.
-   * The check runs inside the poll's object, next to the PIN it compares against.
+   * The check runs inside the poll's object, next to the PIN it compares against and the count of
+   * wrong PINs it keeps (see `evaluateAccess`). A code nobody created stores nothing.
    */
   readonly checkAccess: (
     code: string,
     presented: PresentedCredentials,
+    now: number,
   ) => Effect.Effect<AccessDecision>;
   /** Resolves to null when nobody created a poll under this code. Callers have passed the gate. */
   readonly get: (code: string) => Effect.Effect<StoredPoll | null>;
@@ -143,8 +173,12 @@ export interface PollStore {
 
   // Management. Every method below is called only from behind `ManagementGate`.
 
-  /** The poll as the poll creator reads it. Null when nobody created a poll under this code. */
-  readonly getManaged: (code: string) => Effect.Effect<StoredManagedPoll | null>;
+  /**
+   * The poll as the poll creator reads it. Null when nobody created a poll under this code.
+   * Opening the management link is activity: it moves the date the poll deletes itself on to 180
+   * days after `now`, and the date returned is that one.
+   */
+  readonly getManaged: (code: string, now: number) => Effect.Effect<StoredManagedPoll | null>;
   readonly updateSettings: (
     code: string,
     settings: { readonly allianceName: string; readonly pin: string },
@@ -167,56 +201,122 @@ export interface PollStore {
     code: string,
     entryId: string,
   ) => Effect.Effect<'NoSuchPoll' | 'NoSuchName' | 'Deleted'>;
-  /** Deletes everything the object stores. Afterwards the code behaves as if nobody had created it. */
+  /**
+   * Deletes everything the object stores, and with it the timer that would delete the poll on its
+   * own. Afterwards the code behaves as if nobody had created it.
+   */
   readonly remove: (code: string) => Effect.Effect<'NoSuchPoll' | 'Deleted'>;
 }
 
 /**
- * The gate itself. It reads the credentials from the request headers and the poll code from the
- * route. It fails with `PollNotFound` for a code nobody created, before looking at any credential,
- * and with `WrongPin` unless the poll's object accepts them. A route without a `:code` is refused
- * too, so the gate fails closed. `acceptPin` says whether the PIN counts: the management key always
- * does.
+ * The limits on one visitor, kept outside the poll objects: Cloudflare's rate limit binding counts
+ * per key, and the key is the visitor's address, which is only ever passed here and never stored.
+ * Each method counts one event and resolves to whether the visitor is still within the limit. The
+ * platform's counting is approximate, so the numbers are targets (see the ticket's write-up).
  */
-const gate =
-  (store: PollStore, acceptPin: boolean) =>
-  <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
+export interface VisitorLimits {
+  /** One wrong PIN: at most 5 a minute per visitor. */
+  readonly wrongPin: (visitor: string) => Effect.Effect<boolean>;
+  /** One poll created: at most 5 a minute per visitor. */
+  readonly createPoll: (visitor: string) => Effect.Effect<boolean>;
+}
+
+/** No limits: for tests of something else. */
+export const noVisitorLimits: VisitorLimits = {
+  wrongPin: () => Effect.succeed(true),
+  createPoll: () => Effect.succeed(true),
+};
+
+/** Where Cloudflare puts the visitor's address on a request. */
+export const visitorAddressHeader = 'cf-connecting-ip';
+
+/** Stands in for a request that carries no address, as in local development. */
+const unknownVisitor = 'unknown';
+
+/** The key a visitor is limited under, from the request. It is used as a key only. */
+const visitorOf = (request: { readonly headers: Record<string, string | undefined> }) =>
+  request.headers[visitorAddressHeader] ?? unknownVisitor;
+
+/** What the request brought, and the poll it is for. A route without a `:code` yields no code, so a gate that gets none fails closed. */
+const credentialsOf = (acceptPin: boolean) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const { code } = yield* HttpRouter.params;
+    const managementKey = request.headers[managementKeyHeader];
+    const presented: PresentedCredentials = {
+      pin: acceptPin ? request.headers[pinHeader] : undefined,
+      managementKeyHash:
+        managementKey === undefined
+          ? undefined
+          : yield* Effect.promise(() => hashManagementKey(managementKey)),
+    };
+    return { request, code, presented };
+  });
+
+/**
+ * The PIN gate. It reads the credentials from the request headers and the poll code from the
+ * route. It fails with `PollNotFound` for a code nobody created, before looking at any credential,
+ * and with `WrongPin` unless the poll's object accepts them. A poll that is locked by too many
+ * wrong PINs fails with `TooManyAttempts`, the right PIN included, and so does a visitor whose
+ * wrong PINs come too fast. The management key always opens the poll.
+ */
+export const makePlayerGate = (store: PollStore, limits: VisitorLimits) =>
+  Layer.succeed(PlayerGate, <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const { code } = yield* HttpRouter.params;
+      const { request, code, presented } = yield* credentialsOf(true);
       if (code === undefined) return yield* Effect.fail(new WrongPin());
 
-      const managementKey = request.headers[managementKeyHeader];
-      const presented: PresentedCredentials = {
-        pin: acceptPin ? request.headers[pinHeader] : undefined,
-        managementKeyHash:
-          managementKey === undefined
-            ? undefined
-            : yield* Effect.promise(() => hashManagementKey(managementKey)),
-      };
-      const decision = yield* store.checkAccess(code, presented);
+      const now = yield* Clock.currentTimeMillis;
+      const decision = yield* store.checkAccess(code, presented, now);
       if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
-      if (decision === 'refused') return yield* Effect.fail(new WrongPin());
+      if (decision === 'locked') return yield* Effect.fail(new TooManyAttempts());
+      if (decision === 'refused') {
+        // Only a PIN that was tried is an attempt: a request that brought none is not one.
+        if (presented.pin !== undefined && presented.pin !== '') {
+          // NOTE: The binding cannot be read without being counted, so it is asked only here, on a
+          // wrong PIN. A visitor over the limit therefore still gets in with the right PIN: the
+          // poll's own count is what bounds guessing.
+          if (!(yield* limits.wrongPin(visitorOf(request)))) {
+            return yield* Effect.fail(new TooManyAttempts());
+          }
+        }
+        return yield* Effect.fail(new WrongPin());
+      }
       return yield* httpEffect;
-    });
+    }),
+  );
 
 /**
- * The gate of every endpoint in `PlayerGroup`: the poll's PIN or its management secret opens it.
- */
-export const makePlayerGate = (store: PollStore) => Layer.succeed(PlayerGate, gate(store, true));
-
-/**
- * The gate of every endpoint in `ManagementGroup`: only the poll's management secret opens it. The
- * PIN is ignored, even the right one.
+ * The management gate: only the poll's management secret opens it. The PIN is ignored, even the
+ * right one. It is never rate limited, and it counts nothing: a wrong key is not a PIN attempt, and
+ * with no PIN to look at the poll's object can never answer 'locked'. It fails closed like the PIN
+ * gate.
  */
 export const makeManagementGate = (store: PollStore) =>
-  Layer.succeed(ManagementGate, gate(store, false));
+  Layer.succeed(ManagementGate, <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const { code, presented } = yield* credentialsOf(false);
+      if (code === undefined) return yield* Effect.fail(new WrongPin());
 
-/** Open to anyone. */
-export const makePollHandlers = (store: PollStore) =>
+      const decision = yield* store.checkAccess(code, presented, yield* Clock.currentTimeMillis);
+      if (decision === 'missing') return yield* Effect.fail(new PollNotFound({ code }));
+      if (decision !== 'granted') return yield* Effect.fail(new WrongPin());
+      return yield* httpEffect;
+    }),
+  );
+
+/** Open to anyone, but a visitor may create 5 polls a minute. */
+export const makePollHandlers = (store: PollStore, limits: VisitorLimits) =>
   HttpApiBuilder.group(CompromiseApi, 'polls', (group) =>
     group.handle('createPoll', ({ payload }) =>
       Effect.gen(function* () {
+        // Before anything is stored. A request that carries no address (a test) shares one key.
+        const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+        const visitor = request._tag === 'Some' ? visitorOf(request.value) : unknownVisitor;
+        if (!(yield* limits.createPoll(visitor))) {
+          return yield* Effect.fail(new TooManyAttempts());
+        }
+
         const result = validatePollInput(payload);
         if (result._tag === 'Invalid') {
           return yield* Effect.fail(new InvalidPollInput({ problems: result.problems }));
@@ -227,8 +327,9 @@ export const makePollHandlers = (store: PollStore) =>
         const managementKey = yield* Effect.promise(generateManagementKey);
         const managementKeyHash = yield* Effect.promise(() => hashManagementKey(managementKey));
 
+        const now = yield* Clock.currentTimeMillis;
         const code = yield* claimFreshPollCode((candidate) =>
-          store.create(candidate, { allianceName, pin, managementKeyHash, names }),
+          store.create(candidate, { allianceName, pin, managementKeyHash, names }, now),
         );
         return { code, managementKey };
       }).pipe(Effect.catchTag('NoFreePollCode', Effect.die)),
@@ -319,13 +420,11 @@ export const makeManagementHandlers = (store: PollStore) => {
   return HttpApiBuilder.group(CompromiseApi, 'management', (group) =>
     group
       .handle('getManagedPoll', ({ params }) =>
-        store
-          .getManaged(params.code)
-          .pipe(
-            Effect.flatMap((found) =>
-              found === null ? notFound(params.code) : Effect.succeed(found),
-            ),
-          ),
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          const found = yield* store.getManaged(params.code, now);
+          return found === null ? yield* notFound(params.code) : found;
+        }),
       )
       .handle('updateSettings', ({ params, payload }) =>
         Effect.gen(function* () {
@@ -408,11 +507,11 @@ export const makeManagementHandlers = (store: PollStore) => {
  * groups. The Worker serves exactly this and the gate tests drive exactly this. It still needs the
  * platform services.
  */
-export const makeApiLayer = (store: PollStore) =>
+export const makeApiLayer = (store: PollStore, limits: VisitorLimits) =>
   HttpApiBuilder.layer(CompromiseApi).pipe(
-    Layer.provide(makePollHandlers(store)),
+    Layer.provide(makePollHandlers(store, limits)),
     Layer.provide(makePlayerHandlers(store)),
     Layer.provide(makeManagementHandlers(store)),
-    Layer.provide(makePlayerGate(store)),
+    Layer.provide(makePlayerGate(store, limits)),
     Layer.provide(makeManagementGate(store)),
   );

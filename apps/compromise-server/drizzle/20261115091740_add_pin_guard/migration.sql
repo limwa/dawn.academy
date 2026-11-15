@@ -1,0 +1,1 @@
+ALTER TABLE `poll` ADD `pin_guard` text DEFAULT '{"attempts":[],"lockedUntil":0}' NOT NULL;

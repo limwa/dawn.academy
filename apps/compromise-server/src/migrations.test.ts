@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, test } from 'vitest';
 
+import { freshGuard } from './PinGuard.ts';
+
 const migrationsDirectory = join(import.meta.dirname, '../drizzle');
 
 /** The migration folders in the order Drizzle applies them: by their timestamp prefix. */
@@ -11,6 +13,9 @@ const migrations = readdirSync(migrationsDirectory, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
   .sort();
+
+/** What the `pin_guard` column holds for a poll that has had no wrong PINs: `freshGuard`. */
+const noWrongPins = JSON.stringify(freshGuard);
 
 const apply = (database: DatabaseSync, name: string) => {
   const sql = readFileSync(join(migrationsDirectory, name, 'migration.sql'), 'utf8');
@@ -28,7 +33,14 @@ describe('migrations', () => {
     for (const name of later) apply(database, name);
 
     expect(database.prepare('SELECT * FROM poll').all()).toEqual([
-      { id: 1, alliance_name: 'Dawn', pin: '', management_key_hash: '', closed: 0 },
+      {
+        id: 1,
+        alliance_name: 'Dawn',
+        pin: '',
+        management_key_hash: '',
+        closed: 0,
+        pin_guard: noWrongPins,
+      },
     ]);
     expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 0 });
   });
@@ -85,7 +97,8 @@ describe('responses', () => {
 });
 
 describe('closing', () => {
-  const withoutClosed = migrations.filter((folder) => !folder.endsWith('_add_closed'));
+  const closedAt = migrations.findIndex((folder) => folder.endsWith('_add_closed'));
+  const withoutClosed = migrations.slice(0, closedAt);
 
   test('a poll, its roster and its responses stored before closing existed survive, open', () => {
     const database = new DatabaseSync(':memory:');
@@ -97,9 +110,7 @@ describe('closing', () => {
       `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
        VALUES ('a', '[]', 'UTC', 1, 2)`,
     );
-    for (const name of migrations.filter((folder) => !withoutClosed.includes(folder))) {
-      apply(database, name);
-    }
+    for (const name of migrations.slice(closedAt)) apply(database, name);
 
     expect(database.prepare('SELECT closed FROM poll').all()).toEqual([{ closed: 0 }]);
     // Adding a column must not rebuild a table: that would drop the responses with the roster.
@@ -117,6 +128,41 @@ describe('closing', () => {
       'utf8',
     );
     expect(sql).toMatch(/^ALTER TABLE `poll` ADD `closed`/);
+    expect(sql).not.toMatch(/DROP TABLE|RENAME TO/i);
+  });
+});
+
+describe('wrong-PIN guard', () => {
+  const guardAt = migrations.findIndex((folder) => folder.endsWith('_add_pin_guard'));
+
+  test('a poll stored before the guard existed survives it, with nothing counted and not locked', () => {
+    const database = new DatabaseSync(':memory:');
+    database.exec('PRAGMA foreign_keys = ON');
+    for (const name of migrations.slice(0, guardAt)) apply(database, name);
+    database.exec(
+      "INSERT INTO poll (id, alliance_name, pin, management_key_hash) VALUES (1, 'Dawn', '1234', 'abc')",
+    );
+    database.exec("INSERT INTO roster_entry (id, name, position) VALUES ('a', 'Ana', 0)");
+    database.exec(
+      `INSERT INTO response (roster_entry_id, rows, time_zone, first_submitted_at, last_changed_at)
+       VALUES ('a', '[]', 'UTC', 1, 2)`,
+    );
+    for (const name of migrations.slice(guardAt)) apply(database, name);
+
+    expect(database.prepare('SELECT pin, pin_guard FROM poll').all()).toEqual([
+      { pin: '1234', pin_guard: noWrongPins },
+    ]);
+    expect(JSON.parse(noWrongPins)).toEqual({ attempts: [], lockedUntil: 0 });
+    expect(database.prepare('SELECT count(*) AS n FROM roster_entry').get()).toEqual({ n: 1 });
+    expect(database.prepare('SELECT count(*) AS n FROM response').get()).toEqual({ n: 1 });
+  });
+
+  test('the guard is a column added to the poll, never a table rebuilt', () => {
+    const sql = readFileSync(
+      join(migrationsDirectory, migrations[guardAt]!, 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toMatch(/^ALTER TABLE `poll` ADD `pin_guard`/);
     expect(sql).not.toMatch(/DROP TABLE|RENAME TO/i);
   });
 });

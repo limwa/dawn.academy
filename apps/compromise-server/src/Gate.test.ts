@@ -6,7 +6,7 @@ import * as HttpServer from 'effect/http/HttpServer';
 import * as Layer from 'effect/Layer';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { makeApiLayer } from './Handlers.ts';
+import { makeApiLayer, noVisitorLimits } from './Handlers.ts';
 import { makeInMemoryPollStore } from './InMemoryPollStore.ts';
 
 /**
@@ -26,7 +26,7 @@ afterEach(async () => {
 const setup = async () => {
   const memory = makeInMemoryPollStore();
   const { handler, dispose } = HttpRouter.toWebHandler(
-    makeApiLayer(memory.store).pipe(Layer.provide(HttpServer.layerServices)),
+    makeApiLayer(memory.store, noVisitorLimits).pipe(Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
   );
   disposers.push(dispose);

@@ -2,6 +2,8 @@ import type { Rows } from '@dawn.academy/compromise/Availability';
 import { defineRelations } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
+import { freshGuard, type PinGuard } from './PinGuard.ts';
+
 /**
  * Exactly one row per poll object: the object itself is the poll.
  *
@@ -17,6 +19,11 @@ export const poll = sqliteTable('poll', {
   managementKeyHash: text('management_key_hash').notNull().default(''),
   /** Whether the poll refuses new responses and corrections. The poll creator closes and reopens it. */
   closed: integer('closed', { mode: 'boolean' }).notNull().default(false),
+  /**
+   * The recent wrong PINs and the time until which the poll refuses every PIN: `PinGuard`. Only
+   * times, never who sent them.
+   */
+  pinGuard: text('pin_guard', { mode: 'json' }).$type<PinGuard>().notNull().default(freshGuard),
 });
 
 /** One row per roster name. The id is generated once and never reused. */

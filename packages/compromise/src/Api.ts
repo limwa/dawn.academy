@@ -73,6 +73,18 @@ export class WrongPin extends Schema.TaggedError<WrongPin>()(
 ) {}
 
 /**
+ * Too many attempts: a visitor tried too many wrong PINs or created too many polls in a minute, or
+ * the poll received too many wrong PINs and refuses every PIN, the right one included, for a few
+ * minutes. The player is told to try again in a few minutes and nothing more: a refusal reveals
+ * nothing about the poll. The management link is never refused this way.
+ */
+export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()(
+  'TooManyAttempts',
+  {},
+  { httpApiStatus: 429 },
+) {}
+
+/**
  * The PIN gate. It runs before an endpoint's own code and lets a request through only with the
  * poll's PIN (`pinHeader`) or its management secret (`managementKeyHeader`), for the poll named by
  * the `:code` in the endpoint's path. The server keeps no sessions: every request proves itself.
@@ -80,7 +92,7 @@ export class WrongPin extends Schema.TaggedError<WrongPin>()(
  * The gate is attached to the whole `PlayerGroup`, not to endpoints one by one. See `PlayerGroup`.
  */
 export class PlayerGate extends HttpApiMiddleware.Service<PlayerGate>()('compromise/PlayerGate', {
-  error: [PollNotFound, WrongPin],
+  error: [PollNotFound, WrongPin, TooManyAttempts],
 }) {}
 
 /**
@@ -107,7 +119,7 @@ export class PollClosed extends Schema.TaggedError<PollClosed>()(
 const createPoll = HttpApiEndpoint.post('createPoll', '/polls', {
   payload: CreatePollPayload,
   success: Schema.Struct({ code: PollCode, managementKey: Schema.String }),
-  error: InvalidPollInput,
+  error: [InvalidPollInput, TooManyAttempts],
 });
 
 const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
@@ -196,6 +208,11 @@ const getManagedPoll = HttpApiEndpoint.get('getManagedPoll', '/polls/:code/manag
     closed: Schema.Boolean,
     roster: Schema.Array(RosterEntry),
     responseCount: Schema.Number,
+    /**
+     * When the poll deletes itself, in milliseconds since the epoch: 180 days after its last
+     * activity. Opening this very page is activity, so this is 180 days from now.
+     */
+    deletesAt: Schema.Number,
   }),
   error: PollNotFound,
 });

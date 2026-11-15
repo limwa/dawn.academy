@@ -1,12 +1,15 @@
 import * as Cloudflare from '@alchemy.run/cloudflare';
 import * as Drizzle from '@alchemy.run/drizzle/Cloudflare';
 import { validateRosterName } from '@dawn.academy/compromise/PollInput';
+import * as Alchemy from 'alchemy';
 import type { RuntimeContext } from 'alchemy/RuntimeContext';
 import { asc, eq } from 'drizzle-orm';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 
+import { deletesAt } from './Expiry.ts';
 import {
-  decideAccess,
+  evaluateAccess,
   type ManagedResponseLookup,
   type NewPoll,
   type PresentedCredentials,
@@ -19,6 +22,9 @@ import {
 import { poll, relations, response, rosterEntry } from './schema.ts';
 
 const POLL_ROW_ID = 1;
+
+/** The one pending deletion of a poll: replaced by activity, cancelled with the poll. */
+const EXPIRY_JOB = 'expiry';
 
 /**
  * One object per poll, named after its code. A code nobody created reaches an
@@ -37,6 +43,36 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
       const db = yield* Drizzle.DurableObject({ migrations, relations });
       // `remove` needs the state and the runtime again, after the instance has been built.
       const runtime = yield* Effect.context<RuntimeContext | Cloudflare.DurableObjectState>();
+
+      /**
+       * Deletes everything the poll holds, rows only: the tables and the timer's own bookkeeping stay,
+       * because this runs inside the alarm that is being acknowledged, and `deleteAll()` would drop
+       * the table that acknowledgement writes to. The result is what `remove` leaves: empty tables
+       * and no poll row, which answers "no such poll" and stores nothing. The poll row goes last, so a
+       * run that is cut short is finished by the retry. Nothing here runs without a poll row.
+       */
+      const onExpire = yield* Alchemy.makeCallback(
+        'expire',
+        Effect.fn(function* (_payload: Record<string, never>) {
+          const found = yield* db
+            .select({ id: poll.id })
+            .from(poll)
+            .where(eq(poll.id, POLL_ROW_ID));
+          if (found.length === 0) return;
+          yield* db.delete(response);
+          yield* db.delete(rosterEntry);
+          yield* db.delete(poll);
+        }, Effect.orDie),
+      );
+
+      /**
+       * Activity: the poll deletes itself 180 days after `now`, in place of any earlier time. Called
+       * only once the poll is known to exist, so that a code nobody created never gets a timer.
+       */
+      const touch = (now: number) =>
+        onExpire
+          .schedule(EXPIRY_JOB, { at: deletesAt(now), payload: {} })
+          .pipe(Effect.provideContext(runtime), Effect.orDie);
 
       /** The poll row, or undefined for an object nobody created a poll in. */
       const pollRow = () =>
@@ -78,14 +114,13 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
           const responded = new Set(
             (yield* db.select({ id: response.rosterEntryId }).from(response)).map(({ id }) => id),
           );
-          const stored: StoredManagedPoll = {
+          return {
             allianceName: found.allianceName,
             pin: found.pin,
             closed: found.closed,
             roster: roster.map((entry) => ({ ...entry, responded: responded.has(entry.id) })),
             responseCount: responded.size,
           };
-          return stored;
         });
 
       /** The names of the roster except one, for the rules a name must meet. */
@@ -97,12 +132,19 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             Effect.map((rows) => rows.filter((row) => row.id !== entryId).map((row) => row.name)),
           );
 
+      // A poll stored before its timer existed has none: it gets one now, 180 days from this wake.
+      // An object with no poll row, which is what a code nobody created reaches, gets nothing.
+      if ((yield* pollRow().pipe(Effect.orDie)) !== undefined) {
+        const pending = yield* onExpire.getStatus(EXPIRY_JOB).pipe(Effect.orDie);
+        if (pending === undefined) yield* touch(yield* Clock.currentTimeMillis);
+      }
+
       return {
         /**
          * Stores the poll and its roster together, or nothing at all.
          * Resolves to false when this object already holds a poll.
          */
-        create: (input: NewPoll) =>
+        create: (input: NewPoll, now: number) =>
           db
             .transaction((tx) =>
               Effect.gen(function* () {
@@ -128,19 +170,34 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
                 return true;
               }),
             )
-            .pipe(Effect.orDie),
+            .pipe(
+              Effect.orDie,
+              // The 180 days start at creation, even if nobody ever answers.
+              Effect.tap((created) => (created ? touch(now) : Effect.void)),
+            ),
         /**
          * Whether the credentials open this poll. 'missing' when no poll was ever created here, so an
          * empty object answers without storing anything.
          */
-        checkAccess: (presented: PresentedCredentials) =>
+        checkAccess: (presented: PresentedCredentials, now: number) =>
           Effect.gen(function* () {
             const rows = yield* db
-              .select({ pin: poll.pin, managementKeyHash: poll.managementKeyHash })
+              .select({
+                pin: poll.pin,
+                managementKeyHash: poll.managementKeyHash,
+                guard: poll.pinGuard,
+              })
               .from(poll)
               .where(eq(poll.id, POLL_ROW_ID));
             const found = rows[0];
-            return found === undefined ? ('missing' as const) : decideAccess(found, presented);
+            if (found === undefined) return 'missing' as const;
+
+            const { decision, guard } = evaluateAccess(found, presented, now);
+            // Written only when a wrong PIN was counted or a lockout began.
+            if (guard !== found.guard) {
+              yield* db.update(poll).set({ pinGuard: guard }).where(eq(poll.id, POLL_ROW_ID));
+            }
+            return decision;
           }).pipe(Effect.orDie),
         /** Resolves to null when nobody created a poll under this object's name. */
         get: () =>
@@ -215,12 +272,26 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
                 return 'Saved' as const;
               }),
             )
-            .pipe(Effect.orDie),
+            .pipe(
+              Effect.orDie,
+              // Activity, and only when the response was kept: a refused one is not.
+              Effect.tap((result) => (result === 'Saved' ? touch(now) : Effect.void)),
+            ),
 
         // Management: reached only through the management gate.
 
-        /** The poll with its PIN, or null when nobody created a poll here. */
-        getManaged: () => readManaged().pipe(Effect.orDie),
+        /**
+         * The poll with its PIN and the date it deletes itself, or null when nobody created a poll
+         * here. Opening the management link is activity, so the date is 180 days from `now`.
+         */
+        getManaged: (now: number) =>
+          Effect.gen(function* () {
+            const managed = yield* readManaged();
+            if (managed === null) return null;
+            yield* touch(now);
+            const stored: StoredManagedPoll = { ...managed, deletesAt: deletesAt(now) };
+            return stored;
+          }).pipe(Effect.orDie),
         updateSettings: (settings: { allianceName: string; pin: string }) =>
           Effect.gen(function* () {
             const updated = yield* db
@@ -345,7 +416,11 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
         remove: () =>
           Effect.gen(function* () {
             if ((yield* pollRow()) === undefined) return 'NoSuchPoll' as const;
+            // The timer first: `deleteAll()` does not clear a pending alarm, and one left behind
+            // would wake the emptied object later.
+            yield* onExpire.cancel(EXPIRY_JOB);
             yield* state.storage.deleteAll();
+            yield* state.storage.deleteAlarm();
             yield* migrations.apply();
             return 'Deleted' as const;
           }).pipe(Effect.provideContext(runtime), Effect.orDie),
