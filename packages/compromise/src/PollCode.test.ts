@@ -3,7 +3,7 @@ import * as Random from 'effect/Random';
 import * as Schema from 'effect/Schema';
 import { describe, expect, test } from 'vitest';
 
-import { PollCode, generatePollCode } from './PollCode.js';
+import { NoFreePollCode, PollCode, claimFreshPollCode, generatePollCode } from './PollCode.js';
 
 const generateMany = (count: number) =>
   Effect.runSync(
@@ -43,4 +43,39 @@ describe('PollCode', () => {
       expect(() => decode(code)).toThrow();
     },
   );
+});
+
+describe('claimFreshPollCode', () => {
+  test('retries with a new code when the code is already in use', async () => {
+    const tried: Array<string> = [];
+    const claimed = await Effect.runPromise(
+      claimFreshPollCode((code) =>
+        Effect.sync(() => {
+          tried.push(code);
+          return tried.length === 3;
+        }),
+      ).pipe(Random.withSeed('collisions')),
+    );
+
+    expect(tried).toHaveLength(3);
+    expect(new Set(tried).size).toBe(3);
+    expect(claimed).toBe(tried[2]);
+  });
+
+  test('gives up with NoFreePollCode after the allowed attempts', async () => {
+    let attempts = 0;
+    const error = await Effect.runPromise(
+      claimFreshPollCode(
+        () =>
+          Effect.sync(() => {
+            attempts += 1;
+            return false;
+          }),
+        4,
+      ).pipe(Effect.flip),
+    );
+
+    expect(attempts).toBe(4);
+    expect(error).toBeInstanceOf(NoFreePollCode);
+  });
 });

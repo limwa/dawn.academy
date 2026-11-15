@@ -12,6 +12,8 @@
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@alchemy.run/frontend-frameworks": "catalog:",
+    "@dawn.academy/compromise-server": "workspace:*",
+    "@dawn.academy/compromise-web": "workspace:*",
     "@dawn.academy/marketing": "workspace:*",
     "@dawn.academy/server": "workspace:*",
     "@dawn.academy/web": "workspace:*",

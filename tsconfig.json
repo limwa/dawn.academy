@@ -17,6 +17,12 @@
     },
     {
       "path": "./packages/compromise"
+    },
+    {
+      "path": "./apps/compromise-server"
+    },
+    {
+      "path": "./apps/compromise-web"
     }
   ]
 }

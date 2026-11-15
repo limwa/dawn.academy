@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "out-tsc/worker",
+    "tsBuildInfoFile": "out-tsc/worker/tsconfig.worker.tsbuildinfo",
+    "lib": ["es2024", "dom"],
+    "types": []
+  },
+  "include": ["src/worker.ts"],
+  "references": []
+}

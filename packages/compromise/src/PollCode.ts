@@ -21,3 +21,29 @@ export const generatePollCode: Effect.Effect<PollCode> = Effect.map(
   ),
   (characters) => characters.join(''),
 );
+
+/** Every code tried was already in use. */
+export class NoFreePollCode extends Schema.TaggedError<NoFreePollCode>()('NoFreePollCode', {
+  attempts: Schema.Number,
+}) {}
+
+/**
+ * Picks random codes until `tryClaim` accepts one, so a collision with an
+ * existing poll is retried with a new code.
+ */
+export const claimFreshPollCode = <E, R>(
+  tryClaim: (code: PollCode) => Effect.Effect<boolean, E, R>,
+  attempts = 5,
+): Effect.Effect<PollCode, E | NoFreePollCode, R> => {
+  const attempt = (remaining: number): Effect.Effect<PollCode, E | NoFreePollCode, R> =>
+    remaining <= 0
+      ? Effect.fail(new NoFreePollCode({ attempts }))
+      : generatePollCode.pipe(
+          Effect.flatMap((code) =>
+            Effect.flatMap(tryClaim(code), (claimed) =>
+              claimed ? Effect.succeed(code) : attempt(remaining - 1),
+            ),
+          ),
+        );
+  return attempt(attempts);
+};

@@ -15,7 +15,13 @@
       "path": "../apps/marketing/tsconfig.app.json"
     },
     {
+      "path": "../apps/compromise-web/tsconfig.app.json"
+    },
+    {
       "path": "../apps/server/tsconfig.app.json"
+    },
+    {
+      "path": "../apps/compromise-server/tsconfig.app.json"
     }
   ]
 }
