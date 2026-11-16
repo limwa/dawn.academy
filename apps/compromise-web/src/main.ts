@@ -1467,9 +1467,9 @@ const rowView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const position = index + 1;
-  // NOTE: Rows never overlap, so where one starts identifies it, and a change of availability keeps
-  // its element.
-  const key = row.from;
+  // NOTE: Rows may overlap, so two can start at the same time, but no edit moves a row, so its
+  // place identifies it.
+  const key = String(index);
   const pastMidnight = row.to <= row.from;
   return h.keyed('li')(
     key,

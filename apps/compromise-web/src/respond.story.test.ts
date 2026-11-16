@@ -260,6 +260,56 @@ describe('the rows', () => {
     );
   });
 
+  test('a new row goes after the others, even when it starts earlier', () => {
+    story(
+      update,
+      given(
+        respondingModel({
+          ...blankForm('UTC', NOW),
+          rows: [
+            { from: '10:00', to: '12:00', availability: 'always' },
+            { from: '16:00', to: '00:00', availability: 'always' },
+          ],
+        }),
+      ),
+      message(Message.ClickedAddRow()),
+      model((current) =>
+        expect(formOf(current).rows).toEqual([
+          { from: '10:00', to: '12:00', availability: 'always' },
+          { from: '16:00', to: '00:00', availability: 'always' },
+          { from: '04:00', to: '06:00', availability: 'always' },
+        ]),
+      ),
+    );
+  });
+
+  test('stretching a row over a later one keeps the later one', () => {
+    const later = { from: '18:00', to: '19:00', availability: 'usually' } as const;
+    story(
+      update,
+      given(
+        respondingModel({
+          ...blankForm('UTC', NOW),
+          rows: [{ from: '13:00', to: '14:00', availability: 'always' }, later],
+        }),
+      ),
+      message(Message.ChangedRowTo({ index: 0, value: '22:00' })),
+      model((current) =>
+        expect(formOf(current).rows).toEqual([
+          { from: '13:00', to: '22:00', availability: 'always' },
+          later,
+        ]),
+      ),
+      message(Message.ChangedRowTo({ index: 0, value: '14:00' })),
+      model((current) =>
+        expect(formOf(current).rows).toEqual([
+          { from: '13:00', to: '14:00', availability: 'always' },
+          later,
+        ]),
+      ),
+    );
+  });
+
   test('a response is limited to 24 rows', () => {
     const rows = Array.from({ length: 24 }, (_, i) => ({
       from: `${String(i).padStart(2, '0')}:00`,

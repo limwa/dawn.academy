@@ -135,40 +135,37 @@ export const normalise = (rows: ReadonlyArray<Row>): ReadonlyArray<Row> =>
     availability: availabilities[value] as RowAvailability,
   }));
 
-/** Adds a stretch of free time, replacing whatever it covers. */
-export const addRow = (rows: ReadonlyArray<Row>, row: Row): ReadonlyArray<Row> =>
-  normalise([...normalise(rows), row]);
-
-/**
- * Changes the row at `index` (a position in `normalise(rows)`) to `row`,
- * replacing whatever the new stretch covers. A position with no row changes
- * nothing.
+/*
+ * The edits below keep the rows as entered: in the order they were added, and overlapping where the
+ * player made them overlap, so that no edit takes away a row the player did not touch. Where rows
+ * overlap, the later one counts, as in `normalise`, which the server applies when it stores them.
  */
-export const updateRow = (
-  rows: ReadonlyArray<Row>,
-  index: number,
-  row: Row,
-): ReadonlyArray<Row> => {
-  const current = normalise(rows);
-  if (index < 0 || index >= current.length) return current;
-  return normalise([...current.filter((_, i) => i !== index), row]);
-};
 
-/** Removes the row at `index`, a position in `normalise(rows)`. */
-export const removeRow = (rows: ReadonlyArray<Row>, index: number): ReadonlyArray<Row> =>
-  normalise(rows).filter((_, i) => i !== index);
+/** Adds a stretch of free time after the others. */
+export const addRow = (rows: ReadonlyArray<Row>, row: Row): ReadonlyArray<Row> => [...rows, row];
 
 /**
- * Positions in `normalise(rows)` of the rows too short to fit a 30-minute
+ * Changes the row at `index` to `row`, keeping its place and every other row, including those the
+ * new stretch covers. A position with no row changes nothing.
+ */
+export const updateRow = (rows: ReadonlyArray<Row>, index: number, row: Row): ReadonlyArray<Row> =>
+  rows.map((current, i) => (i === index ? row : current));
+
+/** Removes the row at `index`. A position with no row changes nothing. */
+export const removeRow = (rows: ReadonlyArray<Row>, index: number): ReadonlyArray<Row> =>
+  rows.filter((_, i) => i !== index);
+
+/**
+ * Positions in `rows` of the rows too short to fit a 30-minute
  * hunt. A row is too short when the free time it belongs to, counting
- * neighbouring rows at any availability, is under 30 minutes, so it yields no window.
+ * neighbouring and overlapping rows at any availability, is under 30 minutes, so it yields no
+ * window.
  */
 export const tooShortRows = (rows: ReadonlyArray<Row>): ReadonlyArray<number> => {
-  const current = normalise(rows);
   const blocks = circularRuns(cellsOf(rows).map((cell) => (cell > 0 ? 1 : 0)));
   const blockOf = (cell: number): Run | undefined =>
     blocks.find((block) => mod(cell - block.start, SLOTS_PER_DAY) < block.length);
-  return current.flatMap((row, index) =>
+  return rows.flatMap((row, index) =>
     (blockOf(cellOf(row.from))?.length ?? 0) < WINDOW_CELLS ? [index] : [],
   );
 };

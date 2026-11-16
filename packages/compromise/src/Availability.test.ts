@@ -243,18 +243,33 @@ describe('editing rows', () => {
     { from: '18:00', to: '20:00', availability: 'usually' },
   ]);
 
-  it('adds a stretch that replaces what it covers', () => {
+  it('adds a stretch after the others, even one that starts earlier', () => {
+    expect(addRow(rows, { from: '06:00', to: '07:00', availability: 'always' })).toEqual([
+      { from: '08:00', to: '09:00', availability: 'always' },
+      { from: '18:00', to: '20:00', availability: 'usually' },
+      { from: '06:00', to: '07:00', availability: 'always' },
+    ]);
+  });
+
+  it('adds a stretch that overlaps another without changing it', () => {
     expect(addRow(rows, { from: '19:00', to: '21:00', availability: 'always' })).toEqual([
       { from: '08:00', to: '09:00', availability: 'always' },
-      { from: '18:00', to: '19:00', availability: 'usually' },
+      { from: '18:00', to: '20:00', availability: 'usually' },
       { from: '19:00', to: '21:00', availability: 'always' },
     ]);
   });
 
-  it('changes a row by its position, replacing what the new stretch covers', () => {
-    expect(updateRow(rows, 0, { from: '17:00', to: '19:00', availability: 'always' })).toEqual([
-      { from: '17:00', to: '19:00', availability: 'always' },
-      { from: '19:00', to: '20:00', availability: 'usually' },
+  it('changes a row in its place, keeping a later row the new stretch covers, which still counts', () => {
+    const changed = updateRow(rows, 0, { from: '08:00', to: '22:00', availability: 'always' });
+
+    expect(changed).toEqual([
+      { from: '08:00', to: '22:00', availability: 'always' },
+      { from: '18:00', to: '20:00', availability: 'usually' },
+    ]);
+    expect(normalise(changed)).toEqual([
+      { from: '08:00', to: '18:00', availability: 'always' },
+      { from: '18:00', to: '20:00', availability: 'usually' },
+      { from: '20:00', to: '22:00', availability: 'always' },
     ]);
   });
 
@@ -289,6 +304,24 @@ describe('tooShortRows', () => {
       { from: '18:00', to: '18:20', availability: 'always' },
       { from: '18:20', to: '18:40', availability: 'usually' },
     ]);
+
+    expect(tooShortRows(rows)).toEqual([]);
+  });
+
+  it('reports rows by their place as entered, not sorted', () => {
+    const rows = [
+      { from: '18:00', to: '19:00', availability: 'always' },
+      { from: '08:00', to: '08:25', availability: 'always' },
+    ] as const;
+
+    expect(tooShortRows(rows)).toEqual([1]);
+  });
+
+  it('does not report a short row inside a longer one it overlaps', () => {
+    const rows = [
+      { from: '18:00', to: '20:00', availability: 'always' },
+      { from: '19:00', to: '19:10', availability: 'usually' },
+    ] as const;
 
     expect(tooShortRows(rows)).toEqual([]);
   });

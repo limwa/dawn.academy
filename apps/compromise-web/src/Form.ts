@@ -26,7 +26,10 @@ export type Submission = typeof Submission.Type;
 
 /** The availability input for one roster name. */
 export const Form = Schema.Struct({
-  /** What the player has entered, on their local clock, in order of From. */
+  /**
+   * What the player has entered, on their local clock, in the order they added it. Rows may overlap
+   * until the server stores them normalised.
+   */
   rows: Rows,
   /** The zone the response will be saved with. The player may change it. */
   timeZone: Schema.String,
