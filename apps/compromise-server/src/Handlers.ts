@@ -119,16 +119,8 @@ export const evaluateAccess = (
   return { decision: 'refused', guard: recordWrongPin(guard, now) };
 };
 
-/** A response as a player sees it: the times it was stored at never leave the poll. */
+/** A response as a player sends it and the poll stores it. No player reads it back. */
 export type StoredResponse = ResponseBody;
-
-export type ResponseLookup =
-  | { readonly _tag: 'NoSuchPoll' }
-  | { readonly _tag: 'NoSuchName' }
-  /** The poll is closed: nothing is left to correct, so no response is read. The poll creator has `getManagedResponse`. */
-  | { readonly _tag: 'Closed' }
-  /** `response` is null while the name has not responded. */
-  | { readonly _tag: 'Found'; readonly response: StoredResponse | null };
 
 export type ManagedResponseLookup =
   | { readonly _tag: 'NoSuchPoll' }
@@ -172,8 +164,6 @@ export interface PollStore {
   ) => Effect.Effect<AccessDecision>;
   /** Resolves to null when nobody created a poll under this code. Callers have passed the gate. */
   readonly get: (code: string) => Effect.Effect<StoredPoll | null>;
-  /** A response, to be corrected: refused once the poll is closed, the check and the read being one step inside the object. */
-  readonly getResponse: (code: string, entryId: string) => Effect.Effect<ResponseLookup>;
   /**
    * Everything the results are computed from, in one read: the roster in order and every stored
    * response, without the times they were stored at. Resolves to null when nobody created a poll
@@ -413,20 +403,6 @@ export const makePlayerHandlers = (store: PollStore) =>
                 }),
           ),
         ),
-      )
-      .handle('getResponse', ({ params }) =>
-        Effect.gen(function* () {
-          const found = yield* store.getResponse(params.code, params.entryId);
-          if (found._tag === 'NoSuchPoll') {
-            return yield* Effect.fail(new PollNotFound({ code: params.code }));
-          }
-          if (found._tag === 'NoSuchName') {
-            return yield* Effect.fail(new NoSuchName({ entryId: params.entryId }));
-          }
-          if (found._tag === 'Closed')
-            return yield* Effect.fail(new PollClosed({ code: params.code }));
-          return { response: found.response };
-        }),
       )
       .handle('getPlayerResults', ({ params }) =>
         Effect.gen(function* () {

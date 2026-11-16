@@ -420,20 +420,20 @@ describe('responding through the gate', () => {
     timeZone: 'UTC',
   });
 
-  test('the response endpoints are among the player ones', () => {
+  test('the response endpoint is among the player ones', () => {
     const gated = playerEndpoints().map(({ endpoint }) => endpoint.identifier);
-    expect(gated).toEqual(expect.arrayContaining(['getResponse', 'submitResponse']));
+    expect(gated).toContain('submitResponse');
   });
 
-  test('a response is stored and read back with the PIN, and refused without it', async () => {
+  test('a response is stored with the PIN, refused without it, and never read back', async () => {
     const { call, code } = await setup();
     const path = `/api/polls/${code}/responses/id-0`;
     const send = (method: string, headers: Record<string, string>) =>
       call(method, path, headers, body);
     expect((await send('PUT', {})).status).toBe(401);
-    expect((await send('GET', {})).status).toBe(401);
     expect((await send('PUT', { [pinHeader]: '1234' })).status).toBe(200);
     const read = await send('GET', { [pinHeader]: '1234' });
-    expect(await read.json()).toEqual({ response: JSON.parse(body) });
+    expect(read.status).toBe(404);
+    expect(await read.text()).not.toContain('timeZone');
   });
 });

@@ -143,31 +143,22 @@ const withPoll = async (store: PollStore) =>
   (await run(store, (client) => client.polls.createPoll({ payload }))).code;
 
 describe('responding', () => {
-  test('a name that has not responded has no response', async () => {
-    const { store } = makeStore();
+  test('the rows and time zone are stored, and the roster marks the name as responded', async () => {
+    const { created, store } = makeStore();
     const code = await withPoll(store);
-    const result = await run(store, (client) =>
-      client.player.getResponse({ params: { code, entryId: 'id-0' } }),
-    );
-    expect(result).toEqual({ response: null });
-  });
-
-  test('the rows and time zone come back as stored, and the roster marks the name as responded', async () => {
-    const { store } = makeStore();
-    const code = await withPoll(store);
-    const { poll, response } = await run(store, (client) =>
+    const poll = await run(store, (client) =>
       Effect.gen(function* () {
         yield* client.player.submitResponse({
           params: { code, entryId: 'id-1' },
           payload: { rows: evening, timeZone: 'Europe/Lisbon' },
         });
-        return {
-          poll: yield* client.player.getPoll({ params: { code } }),
-          response: yield* client.player.getResponse({ params: { code, entryId: 'id-1' } }),
-        };
+        return yield* client.player.getPoll({ params: { code } });
       }),
     );
-    expect(response).toEqual({ response: { rows: evening, timeZone: 'Europe/Lisbon' } });
+    expect(created.get(code)?.responses.get('id-1')).toMatchObject({
+      rows: evening,
+      timeZone: 'Europe/Lisbon',
+    });
     expect(poll.roster.map((entry) => entry.responded)).toEqual([false, true]);
     expect(poll.responseCount).toBe(1);
   });
@@ -279,11 +270,8 @@ describe('responding', () => {
     expect(error).toBeInstanceOf(NoSuchName);
   });
 
-  test('a code nobody created fails with PollNotFound, for reading and for submitting', async () => {
+  test('a code nobody created fails with PollNotFound', async () => {
     const { store } = makeStore();
-    const reading = await run(store, (client) =>
-      client.player.getResponse({ params: { code: 'zzzzzz', entryId: 'id-0' } }).pipe(Effect.flip),
-    );
     const submitting = await run(store, (client) =>
       client.player
         .submitResponse({
@@ -292,7 +280,6 @@ describe('responding', () => {
         })
         .pipe(Effect.flip),
     );
-    expect(reading).toBeInstanceOf(PollNotFound);
     expect(submitting).toBeInstanceOf(PollNotFound);
   });
 });
@@ -532,7 +519,7 @@ describe('reading and deleting a single response', () => {
     { from: '21:00', to: '22:00', availability: 'usually' },
   ] as const;
 
-  test('returns the rows, the time zone and both times; a player never gets the times', async () => {
+  test('returns the rows, the time zone and both times', async () => {
     const { created, store } = makeStore();
     const code = await withPoll(store);
     await run(store, (client) =>
@@ -542,15 +529,8 @@ describe('reading and deleting a single response', () => {
       }),
     );
     const held = created.get(code)?.responses.get('id-0');
-    const { managed, player } = await run(store, (client) =>
-      Effect.gen(function* () {
-        return {
-          managed: yield* client.management.getManagedResponse({
-            params: { code, entryId: 'id-0' },
-          }),
-          player: yield* client.player.getResponse({ params: { code, entryId: 'id-0' } }),
-        };
-      }),
+    const managed = await run(store, (client) =>
+      client.management.getManagedResponse({ params: { code, entryId: 'id-0' } }),
     );
     expect(managed).toEqual({
       response: {
@@ -560,8 +540,6 @@ describe('reading and deleting a single response', () => {
         lastChangedAt: held?.lastChangedAt,
       },
     });
-    expect(JSON.stringify(player)).not.toContain('SubmittedAt');
-    expect(JSON.stringify(player)).not.toContain('lastChangedAt');
   });
 
   test('a name that has not responded has no response', async () => {

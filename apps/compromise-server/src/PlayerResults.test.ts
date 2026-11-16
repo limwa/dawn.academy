@@ -200,28 +200,21 @@ describe('results for players, on a closed poll', () => {
   });
 });
 
-describe('responses of a closed poll', () => {
-  test('cannot be read by any player request, for any name', async () => {
+describe('responses', () => {
+  test('cannot be read by any player request, for any name, open or closed', async () => {
     const { call, code, pin, key, idOf, setClosed } = await setup();
-    await setClosed(true);
-    for (const name of ['Ana', 'Ben', 'Cy', 'Dee', 'Zoë']) {
-      for (const headers of [pin, key]) {
-        const response = await call('GET', `/api/polls/${code}/responses/${idOf(name)}`, headers);
-        expect(response.status).toBe(409);
-        const body = await response.text();
-        expect(body).toContain('PollClosed');
-        expect(body).not.toContain('rows');
-        expect(body).not.toContain('timeZone');
+    for (const closed of [false, true]) {
+      await setClosed(closed);
+      for (const name of ['Ana', 'Ben', 'Cy', 'Dee', 'Zoë']) {
+        for (const headers of [pin, key]) {
+          const response = await call('GET', `/api/polls/${code}/responses/${idOf(name)}`, headers);
+          expect(response.status).not.toBe(200);
+          const body = await response.text();
+          expect(body).not.toContain('rows');
+          expect(body).not.toContain('timeZone');
+        }
       }
     }
-  });
-
-  test('can be read again to be corrected once the poll is reopened', async () => {
-    const { call, code, pin, idOf, setClosed } = await setup();
-    await setClosed(true);
-    await setClosed(false);
-    const response = await call('GET', `/api/polls/${code}/responses/${idOf('Ana')}`, pin);
-    expect(response.status).toBe(200);
   });
 });
 
@@ -254,6 +247,23 @@ describe('the contract', () => {
     expect(names).toContain('groups');
     expect(names).toContain('name');
     expect(names).toContain('availability');
+  });
+
+  test('no player endpoint can send the rows or the time zone of a response', () => {
+    const identifiers: Array<string> = [];
+    HttpApi.reflect(CompromiseApi, {
+      onGroup: () => undefined,
+      onEndpoint: ({ endpoint, group }) => {
+        if (group.identifier === 'player') identifiers.push(endpoint.identifier);
+      },
+    });
+    expect(identifiers).toContain('submitResponse');
+    for (const identifier of identifiers) {
+      const names = successNames('player', identifier);
+      expect(names, identifier).toBeDefined();
+      expect(names, identifier).not.toContain('rows');
+      expect(names, identifier).not.toContain('timeZone');
+    }
   });
 
   test('what players are sent can hold no group of names, only counts', () => {

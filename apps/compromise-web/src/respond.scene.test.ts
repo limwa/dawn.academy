@@ -1,5 +1,4 @@
 import type { SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
-import { Option } from 'effect';
 import {
   all,
   Command,
@@ -17,17 +16,8 @@ import {
 } from 'foldkit/scene';
 import { describe, test } from 'vitest';
 
-import { blankForm, formFromStored } from './Form';
-import {
-  FetchPoll,
-  LoadResponse,
-  Message,
-  type Model,
-  ReadDevice,
-  SubmitResponse,
-  update,
-  view,
-} from './main';
+import { blankForm } from './Form';
+import { FetchPoll, Message, type Model, ReadDevice, SubmitResponse, update, view } from './main';
 
 const NOW = Date.UTC(2026, 6, 1, 12, 0); // Lisbon is UTC+1 on this day
 const roster = [
@@ -62,17 +52,13 @@ const pollModel = (
 const responding = (form = blankForm('Europe/Lisbon', NOW)): Model =>
   pollModel({ _tag: 'Responding', entry: roster[0], form });
 
-const seed = formFromStored(
-  {
-    rows: [
-      { from: '18:00', to: '20:30', availability: 'always' },
-      { from: '20:30', to: '22:30', availability: 'usually' },
-    ],
-    timeZone: 'Europe/Lisbon',
-  },
-  'Europe/Lisbon',
-  NOW,
-);
+const seed = {
+  ...blankForm('Europe/Lisbon', NOW),
+  rows: [
+    { from: '18:00', to: '20:30', availability: 'always' },
+    { from: '20:30', to: '22:30', availability: 'usually' },
+  ] as const,
+};
 
 /** The two selects of a time field show this time on the 24-hour clock. */
 const showsTime = (name: string, hour: string, minute: string) => [
@@ -103,24 +89,20 @@ describe('the roster picker', () => {
     );
   });
 
-  test('a name that responded warns, with both choices', () => {
+  test('a name that responded warns, with both choices, and replacing it opens an empty form', () => {
     scene(
       { update, view },
       given(pollModel()),
       click(role('button', { name: /Ben/ })),
-      expect(text('This name already has a response.')).toExist(),
+      expect(text(/This name already has a response\. Nobody can see it here/)).toExist(),
       expect(role('button', { name: 'Pick another name' })).toExist(),
-      click(role('button', { name: 'Edit the existing response' })),
+      click(role('button', { name: 'Replace it with a new response' })),
       Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'b',
-          maybeResponse: Option.some({ rows: seed.rows, timeZone: 'Europe/Lisbon' }),
-          deviceTimeZone: 'Europe/Lisbon',
-          now: NOW,
-        }),
+        ReadDevice,
+        Message.CompletedReadDevice({ entryId: 'b', deviceTimeZone: 'Europe/Lisbon', now: NOW }),
       ),
-      ...showsTime('From, time 1', '18', '00'),
+      expect(text('When are you free to play?')).toExist(),
+      expect(text(/Nothing added yet/)).toExist(),
     );
   });
 
@@ -257,19 +239,6 @@ describe('time zone and UTC', () => {
       ...showsTime('From, time 1', '18', '00'),
     );
   });
-
-  test('says that the zone changed, and where the rows stay', () => {
-    scene(
-      { update, view },
-      given(
-        responding(
-          formFromStored({ rows: seed.rows, timeZone: 'America/New_York' }, 'Europe/Lisbon', NOW),
-        ),
-      ),
-      expect(text(/Your time zone changed from America\/New York to Europe\/Lisbon\./)).toExist(),
-      ...showsTime('From, time 1', '18', '00'),
-    );
-  });
 });
 
 describe('submitting', () => {
@@ -400,11 +369,7 @@ describe('slot rules under the rows', () => {
 
   test('the same rule lands on a different local time in winter', () => {
     const winterNow = Date.UTC(2026, 0, 15, 12, 0); // Lisbon is UTC+0
-    const winter = formFromStored(
-      { rows: seed.rows, timeZone: 'Europe/Lisbon' },
-      'Europe/Lisbon',
-      winterNow,
-    );
+    const winter = { ...blankForm('Europe/Lisbon', winterNow), rows: seed.rows };
     scene(
       { update, view },
       given(withRules([later], winter)),
@@ -415,11 +380,7 @@ describe('slot rules under the rows', () => {
 
   test('the same local row meets a rule in summer and not in winter', () => {
     const winterNow = Date.UTC(2026, 0, 15, 12, 0);
-    const winter = formFromStored(
-      { rows: seed.rows, timeZone: 'Europe/Lisbon' },
-      'Europe/Lisbon',
-      winterNow,
-    );
+    const winter = { ...blankForm('Europe/Lisbon', winterNow), rows: seed.rows };
     // 17:00 to 17:30 UTC is 18:00 to 18:30 in Lisbon in summer, but 17:00 to 17:30 in winter,
     // before the first row of the seed starts.
     scene(
@@ -438,17 +399,13 @@ describe('slot rules under the rows', () => {
 describe('slot rules under rows that meet', () => {
   test('a hunt that runs from one row into the next shows its rule under the row it starts in', () => {
     // In UTC, 20:10 to 20:40 fits in neither row alone, but the player counts for it, at Usually.
-    const form = formFromStored(
-      {
-        rows: [
-          { from: '18:00', to: '20:30', availability: 'always' },
-          { from: '20:30', to: '22:30', availability: 'usually' },
-        ],
-        timeZone: 'UTC',
-      },
-      'UTC',
-      NOW,
-    );
+    const form = {
+      ...blankForm('UTC', NOW),
+      rows: [
+        { from: '18:00', to: '20:30', availability: 'always' },
+        { from: '20:30', to: '22:30', availability: 'usually' },
+      ] as const,
+    };
     scene(
       { update, view },
       given(

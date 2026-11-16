@@ -1,4 +1,3 @@
-import type { ResponseBody } from '@dawn.academy/compromise/Api';
 import {
   formatTime,
   parseTime,
@@ -10,7 +9,6 @@ import { localMinutesOf } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Option, Schema } from 'effect';
 import { defineTaggedUnion } from 'foldkit/schema';
-import { modifyFields } from 'foldkit/struct';
 
 import { minutesOfInput } from './TimeField';
 
@@ -33,8 +31,6 @@ export const Form = Schema.Struct({
   rows: Rows,
   /** The zone the response will be saved with. The player may change it. */
   timeZone: Schema.String,
-  /** The zone saved with an earlier response, when there is one. */
-  maybeStoredTimeZone: Schema.Option(Schema.String),
   /** When the form was opened, in milliseconds since the epoch: the day its UTC offsets are read for. */
   now: Schema.Number,
   /** Whether every time on the screen shows in UTC. Rows stay where they are on the local clock. */
@@ -48,23 +44,11 @@ export type Form = typeof Form.Type;
 export const blankForm = (timeZone: string, now: number): Form => ({
   rows: [],
   timeZone,
-  maybeStoredTimeZone: Option.none(),
   now,
   showUtc: false,
   confirmed: false,
   submission: Submission.Idle(),
 });
-
-/** The rows stay where they were on the clock. Only the zone follows the device. */
-export const formFromStored = (stored: ResponseBody, deviceTimeZone: string, now: number): Form =>
-  modifyFields(blankForm(deviceTimeZone, now), {
-    rows: () => stored.rows,
-    maybeStoredTimeZone: () => Option.some(stored.timeZone),
-  });
-
-/** The earlier zone, when the zone to save now is a different one. */
-export const changedFrom = (form: Form): Option.Option<string> =>
-  Option.filter(form.maybeStoredTimeZone, (stored) => stored !== form.timeZone);
 
 const offset = (form: Form): number => utcOffsetMinutes(form.timeZone, new Date(form.now));
 

@@ -1,12 +1,10 @@
-import { Option } from 'effect';
 import { Command, given, message, model, story } from 'foldkit/story';
 import { describe, expect, test } from 'vitest';
 
-import { blankForm, changedFrom, displayTime, formFromStored } from './Form';
+import { blankForm, displayTime } from './Form';
 import {
   FetchPlayerResults,
   FetchPoll,
-  LoadResponse,
   Message,
   type Model,
   ReadDevice,
@@ -76,55 +74,30 @@ describe('picking a name', () => {
         expect(formOf(current)).toMatchObject({
           rows: [],
           timeZone: 'Europe/Lisbon',
-          maybeStoredTimeZone: Option.none(),
           confirmed: false,
         });
       }),
     );
   });
 
-  test('a name with a response warns first without fetching it, and editing loads the stored rows', () => {
+  test('a name with a response warns first, and replacing it opens an empty form, asking the server nothing', () => {
     story(
       update,
       given(pollModel()),
       message(Message.ClickedName({ id: 'b' })),
       Command.expectNone(),
       model((current) => expect(stepOf(current)._tag).toBe('Warning')),
-      message(Message.ClickedEditExistingResponse()),
-      Command.expectExact(LoadResponse),
-      model((current) => expect(stepOf(current)._tag).toBe('LoadingResponse')),
+      message(Message.ClickedReplaceResponse()),
+      Command.expectExact(ReadDevice),
+      model((current) => expect(stepOf(current)._tag).toBe('OpeningBlankForm')),
       Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'b',
-          maybeResponse: Option.some({ rows: evening, timeZone: 'Europe/Lisbon' }),
-          deviceTimeZone: 'Europe/Lisbon',
-          now: NOW,
-        }),
+        ReadDevice,
+        Message.CompletedReadDevice({ entryId: 'b', deviceTimeZone: 'UTC', now: NOW }),
       ),
       model((current) => {
-        expect(stepOf(current)._tag).toBe('Responding');
-        expect(formOf(current).rows).toEqual(evening);
+        expect(stepOf(current)).toMatchObject({ _tag: 'Responding', entry: roster[1] });
+        expect(formOf(current)).toMatchObject({ rows: [], timeZone: 'UTC', confirmed: false });
       }),
-    );
-  });
-
-  test('a response deleted before it was loaded opens an empty form', () => {
-    story(
-      update,
-      given(pollModel()),
-      message(Message.ClickedName({ id: 'b' })),
-      message(Message.ClickedEditExistingResponse()),
-      Command.resolve(
-        LoadResponse,
-        Message.SucceededLoadResponse({
-          entryId: 'b',
-          maybeResponse: Option.none(),
-          deviceTimeZone: 'UTC',
-          now: NOW,
-        }),
-      ),
-      model((current) => expect(formOf(current)).toMatchObject({ rows: [], timeZone: 'UTC' })),
     );
   });
 
@@ -139,50 +112,13 @@ describe('picking a name', () => {
     );
   });
 
-  test('a response that cannot be loaded can be left again', () => {
+  test('a device read that arrives after the player left the name is ignored', () => {
     story(
       update,
       given(pollModel()),
-      message(Message.ClickedName({ id: 'b' })),
-      message(Message.ClickedEditExistingResponse()),
-      Command.resolve(LoadResponse, Message.FailedLoadResponse({ entryId: 'b' })),
-      model((current) => expect(stepOf(current)._tag).toBe('LoadFailed')),
-      message(Message.ClickedPickAnotherName()),
-      model((current) => expect(stepOf(current)._tag).toBe('Picking')),
-    );
-  });
-
-  test('an answer that arrives after the player left the name is ignored', () => {
-    story(
-      update,
-      given(pollModel()),
-      message(
-        Message.SucceededLoadResponse({
-          entryId: 'a',
-          maybeResponse: Option.none(),
-          deviceTimeZone: 'UTC',
-          now: NOW,
-        }),
-      ),
       message(Message.CompletedReadDevice({ entryId: 'a', deviceTimeZone: 'UTC', now: NOW })),
       Command.expectNone(),
       model((current) => expect(stepOf(current)._tag).toBe('Picking')),
-    );
-  });
-
-  test('an answer for another name than the one being loaded is ignored', () => {
-    story(
-      update,
-      given(pollModel({ _tag: 'LoadingResponse', entry: roster[1] })),
-      message(
-        Message.SucceededLoadResponse({
-          entryId: 'a',
-          maybeResponse: Option.none(),
-          deviceTimeZone: 'UTC',
-          now: NOW,
-        }),
-      ),
-      model((current) => expect(stepOf(current)._tag).toBe('LoadingResponse')),
     );
   });
 
@@ -248,11 +184,7 @@ describe('the rows', () => {
   test('a row can change availability and be removed', () => {
     story(
       update,
-      given(
-        respondingModel(
-          formFromStored({ rows: evening, timeZone: 'Europe/Lisbon' }, 'Europe/Lisbon', NOW),
-        ),
-      ),
+      given(respondingModel({ ...blankForm('Europe/Lisbon', NOW), rows: evening })),
       message(Message.ChangedRowAvailability({ index: 0, availability: 'usually' })),
       model((current) => expect(formOf(current).rows[0]?.availability).toBe('usually')),
       message(Message.ClickedRemoveRow({ index: 0 })),
@@ -329,17 +261,13 @@ describe('the UTC toggle', () => {
   const lisbonInSummer = Date.UTC(2026, 6, 1, 12, 0); // UTC+1
 
   test('changes what times are shown and nothing that is stored or ordered', () => {
-    const form = formFromStored(
-      {
-        rows: [
-          { from: '01:00', to: '03:00', availability: 'usually' },
-          { from: '18:00', to: '20:00', availability: 'always' },
-        ],
-        timeZone: 'Europe/Lisbon',
-      },
-      'Europe/Lisbon',
-      lisbonInSummer,
-    );
+    const form = {
+      ...blankForm('Europe/Lisbon', lisbonInSummer),
+      rows: [
+        { from: '01:00', to: '03:00', availability: 'usually' },
+        { from: '18:00', to: '20:00', availability: 'always' },
+      ] as const,
+    };
     story(
       update,
       given(respondingModel(form)),
@@ -359,11 +287,8 @@ describe('the UTC toggle', () => {
       update,
       given(
         respondingModel({
-          ...formFromStored(
-            { rows: evening, timeZone: 'Europe/Lisbon' },
-            'Europe/Lisbon',
-            lisbonInSummer,
-          ),
+          ...blankForm('Europe/Lisbon', lisbonInSummer),
+          rows: evening,
           showUtc: true,
         }),
       ),
@@ -380,19 +305,6 @@ describe('the UTC toggle', () => {
 });
 
 describe('the time zone', () => {
-  const stored = { rows: evening, timeZone: 'America/New_York' };
-
-  test('a device in another zone keeps the rows, says the zone changed and saves nothing yet', () => {
-    const form = formFromStored(stored, 'Europe/Lisbon', NOW);
-    expect(form.rows).toEqual(evening);
-    expect(changedFrom(form)).toEqual(Option.some('America/New_York'));
-    expect(form.maybeStoredTimeZone).toEqual(Option.some('America/New_York'));
-  });
-
-  test('the same zone says nothing', () => {
-    expect(changedFrom(formFromStored(stored, 'America/New_York', NOW))).toEqual(Option.none());
-  });
-
   test('changing the zone by hand keeps the rows and takes back the confirmation', () => {
     story(
       update,

@@ -164,7 +164,7 @@ const getPoll = HttpApiEndpoint.get('getPoll', '/polls/:code', {
 });
 
 /**
- * What a player sends and gets back for one name: the rows as entered, on the player's local
+ * What a player sends for one name: the rows as entered, on the player's local
  * clock, and the name of their time zone. The rows may overlap; the server stores them
  * normalised, as `normalise` in `Availability` makes them. At most `MAX_ROWS` are sent, and at most
  * `MAX_ROWS` are stored once normalised.
@@ -178,17 +178,10 @@ export type ResponseBody = typeof ResponseBody.Type;
 const entryParams = Schema.Struct({ code: Schema.String, entryId: Schema.String });
 
 /**
- * `response` is null while the name has not responded. First-submitted and last-changed times never
- * reach a player. A response is read to be corrected, so a closed poll answers `PollClosed` and
- * gives no one's availability away.
+ * Stores the response of one name, replacing a previous one. A player can never read a response
+ * back: anyone with the PIN can pick any name, and a response's time zone tells where its player
+ * lives. Only the poll creator reads responses, through `getManagedResponse`.
  */
-const getResponse = HttpApiEndpoint.get('getResponse', '/polls/:code/responses/:entryId', {
-  params: entryParams,
-  success: Schema.Struct({ response: Schema.NullOr(ResponseBody) }),
-  error: [PollNotFound, NoSuchName, PollClosed],
-});
-
-/** Stores the response of one name, replacing a previous one. */
 const submitResponse = HttpApiEndpoint.put('submitResponse', '/polls/:code/responses/:entryId', {
   params: entryParams,
   payload: ResponseBody,
@@ -247,7 +240,6 @@ export const PollsGroup = HttpApiGroup.make('polls').add(createPoll);
  */
 export const PlayerGroup = HttpApiGroup.make('player')
   .add(getPoll)
-  .add(getResponse)
   .add(submitResponse)
   .add(getPlayerResults)
   .middleware(PlayerGate);

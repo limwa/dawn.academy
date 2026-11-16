@@ -63,9 +63,10 @@ export const fr: Messages = {
   loadResponseFailed: 'Impossible de charger ce nom. Réessayez.',
   backToNames: 'Retour aux noms',
   respondingAs: 'Vous répondez en tant que',
-  existingResponseWarning: 'Ce nom a déjà une réponse.',
+  existingResponseWarning:
+    'Ce nom a déjà une réponse. Personne ne peut la voir ici, mais vous pouvez la remplacer par une nouvelle.',
   pickAnotherName: 'Choisir un autre nom',
-  editExistingResponse: 'Modifier la réponse existante',
+  replaceResponse: 'La remplacer par une nouvelle réponse',
 
   timesIn: (zone) => `Heures en ${zone}`,
   timeZoneLabel: 'Fuseau horaire',
@@ -92,8 +93,6 @@ export const fr: Messages = {
   dayStrip: 'Toute votre journée, à partir de minuit sur votre horloge',
   countsForHeading: 'Vous comptez pour les chasses qui commencent :',
   countsAsNever: 'Vous comptez comme Jamais toute la journée.',
-  timeZoneChanged: (stored, current) =>
-    `Votre fuseau horaire est passé de ${stored} à ${current}. Vos heures restent là où elles sont sur l'horloge. Vérifiez qu'elles vous conviennent toujours. Le nouveau fuseau horaire est enregistré à l'envoi.`,
   confirmTimeZone: (zone) => `Mon fuseau horaire est ${zone}`,
   confirmTimeZoneFirst: "Confirmez votre fuseau horaire avant d'envoyer.",
   submitResponse: 'Envoyer la réponse',
@@ -115,7 +114,7 @@ export const fr: Messages = {
   deletesOn: (date) =>
     `Ce sondage se supprime tout seul le ${date} (UTC) si personne n'envoie ni ne modifie de réponse, ni n'ouvre cette page d'ici là. La clôture du sondage n'y change rien.`,
   pollIsClosed: 'Le sondage est clos.',
-  openMeans: 'Les joueurs peuvent répondre et corriger leurs réponses.',
+  openMeans: 'Les joueurs peuvent répondre et remplacer leurs réponses par de nouvelles.',
   closedMeans:
     'Les joueurs ne peuvent ni répondre ni modifier une réponse. Vous pouvez encore tout modifier ici et rouvrir le sondage.',
   closePoll: 'Clore le sondage',
@@ -259,7 +258,7 @@ export const fr: Messages = {
     'Les noms saisis par la personne qui a créé le sondage : le nom de l’alliance et la liste des joueurs. Pour chaque joueur qui répond, sa disponibilité (les plages libres qu’il a saisies) et son fuseau horaire. Le sondage conserve aussi son code PIN, ses règles de créneaux, ainsi que le moment du premier envoi et de la dernière modification de chaque réponse.',
   privacySeenHeading: 'Qui peut le voir',
   privacySeenPlayers:
-    'Toute personne qui a le lien du sondage et le code PIN voit les noms de la liste et qui a répondu. Les noms ne sont pas liés à un appareil : elle peut donc aussi ouvrir et modifier la réponse de n’importe quel nom. Tant que le sondage est ouvert, elle ne voit aucun résultat. Une fois clos, elle voit les résultats, avec des nombres au lieu de noms pour qui peut venir.',
+    'Toute personne qui a le lien du sondage et le code PIN voit les noms de la liste et qui a répondu. Les noms ne sont pas liés à un appareil : elle peut donc aussi remplacer la réponse de n’importe quel nom par une nouvelle, sans pouvoir voir ce qu’elle disait. Tant que le sondage est ouvert, elle ne voit aucun résultat. Une fois clos, elle voit les résultats, avec des nombres au lieu de noms pour qui peut venir.',
   privacySeenCreator:
     'La personne qui a créé le sondage et détient le lien de gestion voit à tout moment chaque réponse avec ses dates de premier envoi et de dernière modification, le code PIN et les résultats.',
   privacyDeletedHeading: 'Quand c’est supprimé',

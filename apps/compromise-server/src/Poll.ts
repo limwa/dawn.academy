@@ -14,7 +14,6 @@ import {
   type ManagedResponseLookup,
   type NewPoll,
   type PresentedCredentials,
-  type ResponseLookup,
   type RosterChange,
   type StoredManagedPoll,
   type ResultsSource,
@@ -275,24 +274,6 @@ export default class Poll extends Cloudflare.DurableObject<Poll>()(
             if (found === undefined) return null;
             if (!found.closed) return 'Open' as const;
             return yield* readResultsSource(found);
-          }).pipe(Effect.orDie),
-        /**
-         * Resolves to the stored response, or to null in it while the name has none. A closed poll
-         * reads no response: it answers 'Closed'.
-         */
-        getResponse: (entryId: string) =>
-          Effect.gen(function* () {
-            const missing = yield* missingTarget(entryId);
-            if (missing !== null) return { _tag: missing } as const satisfies ResponseLookup;
-            if ((yield* pollRow())?.closed === true) {
-              return { _tag: 'Closed' } as const satisfies ResponseLookup;
-            }
-            const rows = yield* db
-              .select({ rows: response.rows, timeZone: response.timeZone })
-              .from(response)
-              .where(eq(response.rosterEntryId, entryId));
-            const found: StoredResponse | null = rows[0] ?? null;
-            return { _tag: 'Found', response: found } as const satisfies ResponseLookup;
           }).pipe(Effect.orDie),
         /**
          * Stores the response of one roster entry. The first submission sets the first-submitted

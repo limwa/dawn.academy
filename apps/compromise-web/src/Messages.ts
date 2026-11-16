@@ -60,7 +60,7 @@ export interface Messages {
   readonly respondingAs: string;
   readonly existingResponseWarning: string;
   readonly pickAnotherName: string;
-  readonly editExistingResponse: string;
+  readonly replaceResponse: string;
 
   readonly timesIn: (zone: string) => string;
   readonly timeZoneLabel: string;
@@ -85,7 +85,6 @@ export interface Messages {
   readonly dayStrip: string;
   readonly countsForHeading: string;
   readonly countsAsNever: string;
-  readonly timeZoneChanged: (stored: string, current: string) => string;
   readonly confirmTimeZone: (zone: string) => string;
   readonly confirmTimeZoneFirst: string;
   readonly submitResponse: string;

@@ -55,9 +55,10 @@ export const id: Messages = {
   loadResponseFailed: 'Nama ini tidak bisa dimuat. Coba lagi.',
   backToNames: 'Kembali ke daftar nama',
   respondingAs: 'Menjawab sebagai',
-  existingResponseWarning: 'Nama ini sudah punya jawaban.',
+  existingResponseWarning:
+    'Nama ini sudah punya jawaban. Tidak ada yang bisa melihatnya di sini, tetapi kamu bisa menggantinya dengan jawaban baru.',
   pickAnotherName: 'Pilih nama lain',
-  editExistingResponse: 'Ubah jawaban yang ada',
+  replaceResponse: 'Ganti dengan jawaban baru',
 
   timesIn: (zone) => `Waktu dalam ${zone}`,
   timeZoneLabel: 'Zona waktu',
@@ -84,8 +85,6 @@ export const id: Messages = {
   dayStrip: 'Seluruh harimu, mulai dari tengah malam di jam kamu',
   countsForHeading: 'Kamu dihitung untuk perburuan yang dimulai:',
   countsAsNever: 'Kamu dihitung Tidak pernah sepanjang hari.',
-  timeZoneChanged: (stored, current) =>
-    `Zona waktumu berubah dari ${stored} ke ${current}. Waktumu tetap di posisi yang sama pada jam. Periksa apakah masih cocok untukmu. Zona waktu yang baru disimpan saat kamu mengirim.`,
   confirmTimeZone: (zone) => `Zona waktuku adalah ${zone}`,
   confirmTimeZoneFirst: 'Konfirmasi zona waktumu sebelum mengirim.',
   submitResponse: 'Kirim jawaban',
@@ -108,7 +107,7 @@ export const id: Messages = {
   deletesOn: (date) =>
     `Polling ini terhapus sendiri pada ${date} (UTC) jika sebelum itu tidak ada yang mengirim atau mengubah jawaban, atau membuka halaman ini. Menutup polling tidak mengubah hal ini.`,
   pollIsClosed: 'Polling sudah ditutup.',
-  openMeans: 'Pemain bisa menjawab dan memperbaiki jawabannya.',
+  openMeans: 'Pemain bisa menjawab dan mengganti jawabannya dengan yang baru.',
   closedMeans:
     'Pemain tidak bisa menjawab atau mengubah jawaban. Kamu masih bisa mengubah semuanya di sini, dan kamu bisa membuka polling lagi.',
   closePoll: 'Tutup polling',
@@ -235,7 +234,7 @@ export const id: Messages = {
     'Nama yang diketik pembuat polling: nama aliansi dan daftar nama pemain. Untuk setiap pemain yang menjawab, ketersediaannya (waktu luang yang ia isi) dan zona waktunya. Polling juga menyimpan PIN-nya, aturan slotnya, serta kapan setiap jawaban pertama kali dikirim dan terakhir diubah.',
   privacySeenHeading: 'Siapa yang bisa melihat',
   privacySeenPlayers:
-    'Siapa pun yang punya tautan polling dan PIN dapat melihat nama-nama dalam daftar dan siapa yang sudah menjawab. Nama tidak terikat pada perangkat, jadi mereka juga dapat membuka dan mengubah jawaban nama mana pun. Selama polling terbuka, mereka tidak melihat hasil. Setelah ditutup, mereka melihat hasil, dengan jumlah, bukan nama, untuk siapa yang bisa datang.',
+    'Siapa pun yang punya tautan polling dan PIN dapat melihat nama-nama dalam daftar dan siapa yang sudah menjawab. Nama tidak terikat pada perangkat, jadi mereka juga dapat mengganti jawaban nama mana pun dengan jawaban baru, tetapi tidak dapat melihat isinya. Selama polling terbuka, mereka tidak melihat hasil. Setelah ditutup, mereka melihat hasil, dengan jumlah, bukan nama, untuk siapa yang bisa datang.',
   privacySeenCreator:
     'Pembuat polling, yang memegang tautan pengelolaan, dapat melihat kapan saja setiap jawaban beserta waktu pertama dikirim dan terakhir diubah, PIN, dan hasilnya.',
   privacyDeletedHeading: 'Kapan dihapus',

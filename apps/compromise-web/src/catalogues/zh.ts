@@ -55,9 +55,9 @@ export const zh: Messages = {
   loadResponseFailed: '无法加载此名字，请重试。',
   backToNames: '返回名单',
   respondingAs: '当前身份',
-  existingResponseWarning: '这个名字已经有回复了。',
+  existingResponseWarning: '这个名字已经有回复了。这里没有人能看到它，但你可以用新的回复替换它。',
   pickAnotherName: '选择其他名字',
-  editExistingResponse: '修改已有回复',
+  replaceResponse: '用新的回复替换',
 
   timesIn: (zone) => `时间（${zone}）`,
   timeZoneLabel: '时区',
@@ -83,8 +83,6 @@ export const zh: Messages = {
   dayStrip: '你的一整天，从你的时钟的午夜开始',
   countsForHeading: '你会被计入以下时间开始的猎熊：',
   countsAsNever: '你全天都算作“从不”。',
-  timeZoneChanged: (stored, current) =>
-    `你的时区已从 ${stored} 变为 ${current}。你的时间在时钟上保持不变，请确认它们是否仍然适合你。新的时区会在你提交时保存。`,
   confirmTimeZone: (zone) => `我的时区是 ${zone}`,
   confirmTimeZoneFirst: '提交前请先确认你的时区。',
   submitResponse: '提交回复',
@@ -105,7 +103,7 @@ export const zh: Messages = {
   deletesOn: (date) =>
     `如果在 ${date}（UTC）之前没有人提交或修改回复，也没有人打开此页面，此投票将在当天自动删除。关闭投票不会改变这一点。`,
   pollIsClosed: '投票已关闭。',
-  openMeans: '玩家可以回复并更正自己的回复。',
+  openMeans: '玩家可以回复，也可以用新的回复替换自己的回复。',
   closedMeans: '玩家不能再回复或修改回复。你仍然可以在这里更改一切，也可以重新开放投票。',
   closePoll: '关闭投票',
   reopenPoll: '重新开放投票',
@@ -225,7 +223,7 @@ export const zh: Messages = {
     '创建投票的人输入的名字：联盟名称和玩家名单。对每位提交回复的玩家，保存其空闲时间（他们填写的时间段）和时区。投票还会保存它的 PIN 码、时段规则，以及每份回复首次提交和最近修改的时间。',
   privacySeenHeading: '谁能看到',
   privacySeenPlayers:
-    '任何拥有投票链接和 PIN 码的人都能看到名单中的名字以及谁已回复。名字不与设备绑定，所以他们也能打开并修改任何名字的回复。投票进行期间看不到结果；关闭后可以看到结果，其中“谁能来”只显示人数而不显示名字。',
+    '任何拥有投票链接和 PIN 码的人都能看到名单中的名字以及谁已回复。名字不与设备绑定，所以他们也能用新的回复替换任何名字的回复，但看不到原来的内容。投票进行期间看不到结果；关闭后可以看到结果，其中“谁能来”只显示人数而不显示名字。',
   privacySeenCreator:
     '持有管理链接的投票创建者可以随时看到每份回复及其首次提交和最近修改的时间、PIN 码和结果。',
   privacyDeletedHeading: '何时删除',

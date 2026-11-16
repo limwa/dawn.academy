@@ -87,7 +87,7 @@ A player who is equally available at both slots of a pair, and so can join eithe
 _Avoid_: Shared player, floater
 
 **Response**:
-The full set of availabilities recorded under one roster name in a poll, given by the player's local clock together with their time zone, which can be corrected until the poll closes.
+The full set of availabilities recorded under one roster name in a poll, given by the player's local clock together with their time zone. Until the poll closes it can be replaced with a new one, but no player can read it back, as anyone with the PIN can pick any name.
 _Avoid_: Submission, answer, ballot
 
 **Validity date**:

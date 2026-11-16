@@ -61,7 +61,6 @@ export default class Server extends Cloudflare.Worker<Server>()(
           create: (code, poll, now) => polls.getByName(code).create(poll, now),
           checkAccess: (code, presented, now) => polls.getByName(code).checkAccess(presented, now),
           get: (code) => polls.getByName(code).get(),
-          getResponse: (code, entryId) => polls.getByName(code).getResponse(entryId),
           getResultsInput: (code) => polls.getByName(code).getResultsInput(),
           getClosedResultsInput: (code) => polls.getByName(code).getClosedResultsInput(),
           putResponse: (code, entryId, response, now) =>

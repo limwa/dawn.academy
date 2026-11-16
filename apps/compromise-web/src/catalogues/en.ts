@@ -59,9 +59,10 @@ export const en: Messages = {
   loadResponseFailed: 'Could not load this name. Try again.',
   backToNames: 'Back to the names',
   respondingAs: 'Responding as',
-  existingResponseWarning: 'This name already has a response.',
+  existingResponseWarning:
+    'This name already has a response. Nobody can see it here, but you can replace it with a new one.',
   pickAnotherName: 'Pick another name',
-  editExistingResponse: 'Edit the existing response',
+  replaceResponse: 'Replace it with a new response',
 
   timesIn: (zone) => `Times in ${zone}`,
   timeZoneLabel: 'Time zone',
@@ -87,8 +88,6 @@ export const en: Messages = {
   dayStrip: 'Your whole day, from midnight on your clock',
   countsForHeading: 'You count for hunts starting:',
   countsAsNever: 'You count as Never all day.',
-  timeZoneChanged: (stored, current) =>
-    `Your time zone changed from ${stored} to ${current}. Your times stay where they are on the clock. Check that they still suit you. The new time zone is saved when you submit.`,
   confirmTimeZone: (zone) => `My time zone is ${zone}`,
   confirmTimeZoneFirst: 'Confirm your time zone before submitting.',
   submitResponse: 'Submit response',
@@ -110,7 +109,7 @@ export const en: Messages = {
   deletesOn: (date) =>
     `This poll deletes itself on ${date} (UTC) if nobody submits or changes a response, or opens this page, before then. Closing the poll does not change this.`,
   pollIsClosed: 'The poll is closed.',
-  openMeans: 'Players can respond and correct their responses.',
+  openMeans: 'Players can respond and replace their responses with new ones.',
   closedMeans:
     'Players cannot respond or change a response. You can still change everything here, and you can reopen the poll.',
   closePoll: 'Close the poll',
@@ -245,7 +244,7 @@ export const en: Messages = {
     'The names the poll creator typed: the alliance name and the roster of player names. For each player who responds, their availability (the free times they entered) and their time zone. The poll also keeps its PIN, its slot rules, and when each response was first sent and last changed.',
   privacySeenHeading: 'Who can see it',
   privacySeenPlayers:
-    'Anyone who has the poll link and the PIN can see the roster names and who has responded. Names are not tied to a device, so they can also open and change any name’s response. While the poll is open they see no results. After it closes they see the results, with counts instead of names for who can come.',
+    'Anyone who has the poll link and the PIN can see the roster names and who has responded. Names are not tied to a device, so they can also replace any name’s response with a new one, but they cannot see what it said. While the poll is open they see no results. After it closes they see the results, with counts instead of names for who can come.',
   privacySeenCreator:
     'The poll creator, who holds the management link, can see every response with the times it was first sent and last changed, the PIN, and the results at any time.',
   privacyDeletedHeading: 'When it is deleted',

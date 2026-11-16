@@ -2,7 +2,6 @@ import {
   CompromiseApi,
   ManagementResults,
   PlayerResultsBody,
-  ResponseBody,
   RosterEntry,
 } from '@dawn.academy/compromise/Api';
 import {
@@ -35,14 +34,12 @@ import { catalogues, directionOf, htmlLangOf, Language, type Messages } from './
 import { managementClient, ManagementFailure, playerClient } from './Client';
 import {
   blankForm,
-  changedFrom,
   deviceTimeZone,
   displayMinutes,
   displayTime,
   enteredTime,
   Form,
   noteTime,
-  formFromStored,
   Submission,
   timeZoneChoices,
   zoneLabel,
@@ -90,14 +87,11 @@ type Creation = typeof Creation.Type;
 const Step = defineTaggedUnion({
   /** Choosing a name. `saved` is true right after a response was saved. */
   Picking: { saved: Schema.Boolean },
-  /** The name has no response: reading the device's zone and clock for an empty form. */
+  /** Reading the device's zone and clock for an empty form. */
   OpeningBlankForm: { entry: RosterEntry },
-  /** The player chose to edit the name's response: it is being fetched. */
-  LoadingResponse: { entry: RosterEntry },
-  LoadFailed: { entry: RosterEntry },
   /**
-   * The name already has a response: pick another name, or edit it. The response is not fetched
-   * until the player chooses to edit it.
+   * The name already has a response: pick another name, or replace it with a new one. A player
+   * never sees a response, not even to correct it, since anyone with the PIN can pick any name.
    */
   Warning: { entry: RosterEntry },
   Responding: { entry: RosterEntry, form: Form },
@@ -199,20 +193,13 @@ export const Message = defineMessageUnion({
   CompletedForgetPin: {},
   UpdatedSearch: { value: Schema.String },
   ClickedName: { id: Schema.String },
-  SucceededLoadResponse: {
-    entryId: Schema.String,
-    maybeResponse: Schema.Option(ResponseBody),
-    deviceTimeZone: Schema.String,
-    now: Schema.Number,
-  },
-  FailedLoadResponse: { entryId: Schema.String },
   CompletedReadDevice: {
     entryId: Schema.String,
     deviceTimeZone: Schema.String,
     now: Schema.Number,
   },
   ClickedPickAnotherName: {},
-  ClickedEditExistingResponse: {},
+  ClickedReplaceResponse: {},
   ClickedAddRow: {},
   ChangedRowFrom: { index: Schema.Number, value: Schema.String },
   ChangedRowTo: { index: Schema.Number, value: Schema.String },
@@ -396,27 +383,7 @@ export const FetchPoll = Command.define('FetchPoll', {
     ),
 });
 
-export const LoadResponse = Command.define('LoadResponse', {
-  args: { code: Schema.String, pin: Schema.String, entryId: Schema.String },
-  messages: [Message.SucceededLoadResponse, Message.FailedLoadResponse],
-  execute: ({ code, pin, entryId }) =>
-    Effect.gen(function* () {
-      const client = yield* playerClient(pin);
-      const { response } = yield* client.player.getResponse({ params: { code, entryId } });
-      const now = yield* Clock.currentTimeMillis;
-      return Message.SucceededLoadResponse({
-        entryId,
-        maybeResponse: Option.fromNullishOr(response),
-        deviceTimeZone: deviceTimeZone(),
-        now,
-      });
-    }).pipe(
-      Effect.catchCause(() => Effect.succeed(Message.FailedLoadResponse({ entryId }))),
-      Effect.provide(Http.layer),
-    ),
-});
-
-/** The device's zone and clock, for the empty form of a name with no response. */
+/** The device's zone and clock, for an empty form. */
 export const ReadDevice = Command.define('ReadDevice', {
   args: { entryId: Schema.String },
   messages: [Message.CompletedReadDevice],
@@ -778,8 +745,6 @@ const onResponding = (model: Model, f: (form: Form) => Form): Model =>
     Step.match(found.step, {
       Picking: () => found,
       OpeningBlankForm: () => found,
-      LoadingResponse: () => found,
-      LoadFailed: () => found,
       Warning: () => found,
       Responding: ({ entry, form }) =>
         modifyFields(found, { step: () => Step.Responding({ entry, form: f(form) }) }),
@@ -942,47 +907,6 @@ export const update = (model: Model, message: Message) =>
             });
           },
           OpeningBlankForm: () => ({ model }),
-          LoadingResponse: () => ({ model }),
-          LoadFailed: () => ({ model }),
-          Warning: () => ({ model }),
-          Responding: () => ({ model }),
-        }),
-      ),
-    SucceededLoadResponse: ({ entryId, maybeResponse, deviceTimeZone: zone, now }) =>
-      withFound(model, (_code, found) =>
-        Step.match<Update.Return<Model, Message>>(found.step, {
-          Picking: () => ({ model }),
-          OpeningBlankForm: () => ({ model }),
-          LoadingResponse: ({ entry }) =>
-            entry.id !== entryId
-              ? { model }
-              : {
-                  model: setStep(
-                    model,
-                    Step.Responding({
-                      entry,
-                      form: Option.match(maybeResponse, {
-                        onNone: () => blankForm(zone, now),
-                        onSome: (stored) => formFromStored(stored, zone, now),
-                      }),
-                    }),
-                  ),
-                },
-          LoadFailed: () => ({ model }),
-          Warning: () => ({ model }),
-          Responding: () => ({ model }),
-        }),
-      ),
-    FailedLoadResponse: ({ entryId }) =>
-      withFound(model, (_code, found) =>
-        Step.match<Update.Return<Model, Message>>(found.step, {
-          Picking: () => ({ model }),
-          OpeningBlankForm: () => ({ model }),
-          LoadingResponse: ({ entry }) =>
-            entry.id === entryId
-              ? { model: setStep(model, Step.LoadFailed({ entry })) }
-              : { model },
-          LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
           Responding: () => ({ model }),
         }),
@@ -996,22 +920,18 @@ export const update = (model: Model, message: Message) =>
             entry.id === entryId
               ? { model: setStep(model, Step.Responding({ entry, form: blankForm(zone, now) })) }
               : { model },
-          LoadingResponse: () => ({ model }),
-          LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
           Responding: () => ({ model }),
         }),
       ),
-    ClickedEditExistingResponse: () =>
-      withFound(model, (code, found) =>
+    ClickedReplaceResponse: () =>
+      withFound(model, (_code, found) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
           OpeningBlankForm: () => ({ model }),
-          LoadingResponse: () => ({ model }),
-          LoadFailed: () => ({ model }),
           Warning: ({ entry }) => ({
-            model: setStep(model, Step.LoadingResponse({ entry })),
-            commands: [LoadResponse({ code, pin: found.pin, entryId: entry.id })],
+            model: setStep(model, Step.OpeningBlankForm({ entry })),
+            commands: [ReadDevice({ entryId: entry.id })],
           }),
           Responding: () => ({ model }),
         }),
@@ -1061,8 +981,6 @@ export const update = (model: Model, message: Message) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
           OpeningBlankForm: () => ({ model }),
-          LoadingResponse: () => ({ model }),
-          LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
           Responding: ({ entry, form }) => {
             if (form.submission._tag === 'Submitting') {
@@ -1097,8 +1015,6 @@ export const update = (model: Model, message: Message) =>
         Step.match<Update.Return<Model, Message>>(found.step, {
           Picking: () => ({ model }),
           OpeningBlankForm: () => ({ model }),
-          LoadingResponse: () => ({ model }),
-          LoadFailed: () => ({ model }),
           Warning: () => ({ model }),
           Responding: () => ({
             model: setStep(model, Step.Picking({ saved: true })),
@@ -1687,14 +1603,6 @@ const respondingView = (
         ],
       ),
       zoneHeader(form, t, h),
-      Option.match(changedFrom(form), {
-        onNone: () => h.empty,
-        onSome: (stored) =>
-          h.p(
-            [h.Role('status'), h.Class('border border-amber-700 p-3')],
-            [t.timeZoneChanged(zoneLabel(stored), zoneLabel(form.timeZone))],
-          ),
-      }),
       h.h1([h.Class('text-2xl font-bold')], [t.freeQuestion]),
       h.p([h.Class('text-sm')], [t.freeHint]),
       Array.isReadonlyArrayNonEmpty(form.rows)
@@ -1743,8 +1651,8 @@ const warningView = (entry: RosterEntry, t: Messages, h: HtmlBuilder<Message>): 
       h.h1([h.Class('text-2xl font-bold')], [playerName(entry.name, h)]),
       h.p([h.Role('alert'), h.Class('border border-amber-700 p-3')], [t.existingResponseWarning]),
       h.button(
-        [h.Type('button'), h.Class(buttonStyle), h.OnClick(Message.ClickedEditExistingResponse())],
-        [t.editExistingResponse],
+        [h.Type('button'), h.Class(buttonStyle), h.OnClick(Message.ClickedReplaceResponse())],
+        [t.replaceResponse],
       ),
       h.button(
         [
@@ -1780,18 +1688,6 @@ const foundView = (found: Found, language: Language, t: Messages, h: HtmlBuilder
     Picking: ({ saved }) =>
       found.closed ? closedView(found, language, t, h) : rosterPickerView(found, saved, t, h),
     OpeningBlankForm: () => h.p([], [t.loading]),
-    LoadingResponse: () => h.p([], [t.loading]),
-    LoadFailed: () =>
-      h.div(
-        [h.Class('flex flex-col gap-3')],
-        [
-          h.p([h.Role('alert')], [t.loadResponseFailed]),
-          h.button(
-            [h.Type('button'), h.Class(linkStyle), h.OnClick(Message.ClickedPickAnotherName())],
-            [t.backToNames],
-          ),
-        ],
-      ),
     Warning: ({ entry }) => warningView(entry, t, h),
     Responding: ({ entry, form }) => respondingView(entry, form, found.slotRules, t, h),
   });

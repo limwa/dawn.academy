@@ -62,9 +62,10 @@ export const es: Messages = {
   loadResponseFailed: 'No se pudo cargar este nombre. Inténtalo de nuevo.',
   backToNames: 'Volver a los nombres',
   respondingAs: 'Respondiendo como',
-  existingResponseWarning: 'Este nombre ya tiene una respuesta.',
+  existingResponseWarning:
+    'Este nombre ya tiene una respuesta. Nadie puede verla aquí, pero puedes reemplazarla por una nueva.',
   pickAnotherName: 'Elegir otro nombre',
-  editExistingResponse: 'Editar la respuesta existente',
+  replaceResponse: 'Reemplazarla por una respuesta nueva',
 
   timesIn: (zone) => `Horas en ${zone}`,
   timeZoneLabel: 'Zona horaria',
@@ -91,8 +92,6 @@ export const es: Messages = {
   dayStrip: 'Todo tu día, desde la medianoche de tu reloj',
   countsForHeading: 'Cuentas para las cazas que empiezan:',
   countsAsNever: 'Cuentas como Nunca todo el día.',
-  timeZoneChanged: (stored, current) =>
-    `Tu zona horaria ha cambiado de ${stored} a ${current}. Tus horas se quedan donde están en el reloj. Comprueba que aún te vienen bien. La nueva zona horaria se guarda al enviar.`,
   confirmTimeZone: (zone) => `Mi zona horaria es ${zone}`,
   confirmTimeZoneFirst: 'Confirma tu zona horaria antes de enviar.',
   submitResponse: 'Enviar respuesta',
@@ -114,7 +113,7 @@ export const es: Messages = {
   deletesOn: (date) =>
     `Esta encuesta se borra sola el ${date} (UTC) si antes nadie envía ni cambia una respuesta, ni abre esta página. Cerrar la encuesta no cambia esto.`,
   pollIsClosed: 'La encuesta está cerrada.',
-  openMeans: 'Los jugadores pueden responder y corregir sus respuestas.',
+  openMeans: 'Los jugadores pueden responder y reemplazar sus respuestas por otras nuevas.',
   closedMeans:
     'Los jugadores no pueden responder ni cambiar una respuesta. Tú puedes seguir cambiando todo aquí y puedes reabrir la encuesta.',
   closePoll: 'Cerrar la encuesta',
@@ -256,7 +255,7 @@ export const es: Messages = {
     'Los nombres que escribió quien creó la encuesta: el nombre de la alianza y la lista de jugadores. De cada jugador que responde, su disponibilidad (los tramos libres que introdujo) y su zona horaria. La encuesta también guarda su PIN, sus reglas de horarios y cuándo se envió por primera vez y se modificó por última vez cada respuesta.',
   privacySeenHeading: 'Quién puede verlo',
   privacySeenPlayers:
-    'Quien tenga el enlace de la encuesta y el PIN puede ver los nombres de la lista y quién ha respondido. Los nombres no están ligados a un dispositivo, así que también puede abrir y cambiar la respuesta de cualquier nombre. Mientras la encuesta está abierta no ve resultados. Cuando se cierra, ve los resultados, con recuentos en lugar de nombres para quién puede venir.',
+    'Quien tenga el enlace de la encuesta y el PIN puede ver los nombres de la lista y quién ha respondido. Los nombres no están ligados a un dispositivo, así que también puede reemplazar la respuesta de cualquier nombre por una nueva, pero no puede ver lo que decía. Mientras la encuesta está abierta no ve resultados. Cuando se cierra, ve los resultados, con recuentos en lugar de nombres para quién puede venir.',
   privacySeenCreator:
     'Quien creó la encuesta y guarda el enlace de gestión puede ver en cualquier momento cada respuesta con la hora de su primer envío y de su último cambio, el PIN y los resultados.',
   privacyDeletedHeading: 'Cuándo se borra',

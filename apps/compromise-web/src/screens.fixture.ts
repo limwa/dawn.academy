@@ -1,4 +1,4 @@
-import { blankForm, formFromStored } from './Form';
+import { blankForm } from './Form';
 import type { Model } from './main';
 import { playerResultsModel, resultsModel } from './results.fixture';
 
@@ -38,14 +38,10 @@ export const found = (step: object): Model =>
     results: { _tag: 'Loading' },
   });
 
-export const seed = formFromStored(
-  {
-    rows: [{ from: '18:00', to: '20:30', availability: 'always' }],
-    timeZone: 'Europe/Lisbon',
-  },
-  'Europe/Lisbon',
-  NOW,
-);
+export const seed = {
+  ...blankForm('Europe/Lisbon', NOW),
+  rows: [{ from: '18:00', to: '20:30', availability: 'always' }] as const,
+};
 
 /** Every screen the app has, each in English. */
 export const screens: ReadonlyArray<readonly [string, Model]> = [
