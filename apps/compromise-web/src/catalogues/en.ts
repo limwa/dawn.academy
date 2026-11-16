@@ -227,6 +227,7 @@ export const en: Messages = {
   noteLater: (time) => `On some days, this hunt starts later, at ${time}.`,
   slotDisabledLine: 'Your answer is kept, but it is not being considered right now.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
+  huntsStarting: (times) => `Hunts starting ${times}:`,
   noValidPair: 'Every slot is disabled, so no schedule can be selected.',
 
   privacyLink: 'Privacy',

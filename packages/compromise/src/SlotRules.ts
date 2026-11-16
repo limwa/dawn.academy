@@ -116,6 +116,15 @@ export type SlotRuling =
       readonly time: number;
     };
 
+/** A run of slot start times, both ends included. `from` is after `to` when it wraps past midnight. */
+export interface StartRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What one rule says about some hunts of a row, and the start times of those hunts. */
+export type RowRuling = SlotRuling & { readonly starts: ReadonlyArray<StartRange> };
+
 /**
  * The rule of each of the 288 slots, or undefined for a slot no rule covers. A slot gets at most
  * one rule. Where a disabling range and a note range overlap, disabled wins. Where two notes
@@ -208,6 +217,8 @@ export const answeredBefore = (addedAt: number, lastChangedAt: ReadonlyArray<num
 
 const MINUTES_PER_DAY = 24 * 60;
 
+const mod = (a: number, n: number): number => ((a % n) + n) % n;
+
 /**
  * Minutes past local midnight of a UTC slot, on the clock of `timeZone` on the UTC day of `date`.
  * Rules are fixed in UTC, so what a player reads moves when their clocks change.
@@ -238,30 +249,46 @@ const reachOf = (row: Row): Row => {
  * the order of `rows`. A hunt belongs to the row it starts in, and is counted only when the player
  * counts for it: its whole 30 minutes lie in free time, which may run on into the next row. Each
  * list has at most one entry for a disabling rule and one for each note, in the order the rules
- * were listed, however many hunts of the row they cover. Notes carry their UTC time (a slot
- * index), for the screen to show on the player's clock.
+ * were listed, however many hunts of the row they cover. Each entry carries the start times of the
+ * hunts it is about, and a note its own time, as UTC slot indices for the screen to show on the
+ * player's clock.
  */
 export const rulesForRows = (
   rows: ReadonlyArray<Row>,
   timeZone: string,
   date: Date,
   rules: ReadonlyArray<SlotRuleInput>,
-): ReadonlyArray<ReadonlyArray<SlotRuling>> => {
+): ReadonlyArray<ReadonlyArray<RowRuling>> => {
   if (rules.length === 0) return rows.map(() => []);
   const resolved = resolveSlotRules(rules);
   const counted = utcSlotAvailability(rows, timeZone, date);
+  const offset = utcOffsetMinutes(timeZone, date);
   return rows.map((row) => {
     const starting = utcSlotAvailability([reachOf(row)], timeZone, date);
-    const found = new Map<number, SlotRuling>();
-    starting.forEach((availability, slot) => {
-      const ruling = resolved[slot];
-      if (availability !== 'never' && counted[slot] !== 'never' && ruling !== undefined) {
-        found.set(ruling.rule, ruling);
-      }
-    });
-    const ordered = [...found.values()].toSorted((x, y) => x.rule - y.rule);
     // However many disabling rules the hunts meet, a row says only once that a slot is disabled.
-    const firstDisabled = ordered.find((ruling) => ruling._tag === 'Disabled');
-    return ordered.filter((ruling) => ruling._tag === 'Note' || ruling === firstDisabled);
+    const found = new Map<number | 'disabled', { rule: SlotRuling; starts: Array<StartRange> }>();
+    // Walk the slots from the row's first start, so that the ranges come in the row's order.
+    const first = mod(Math.floor((parseTime(row.from) - offset) / SLOT_MINUTES), SLOTS_PER_DAY);
+    for (let step = 0; step < SLOTS_PER_DAY; step++) {
+      const slot = (first + step) % SLOTS_PER_DAY;
+      const ruling = resolved[slot];
+      if (ruling === undefined || starting[slot] === 'never' || counted[slot] === 'never') continue;
+      const key = ruling._tag === 'Disabled' ? 'disabled' : ruling.rule;
+      const entry = found.get(key);
+      if (entry === undefined) {
+        found.set(key, { rule: ruling, starts: [{ from: slot, to: slot }] });
+        continue;
+      }
+      if (ruling.rule < entry.rule.rule) entry.rule = ruling;
+      const last = entry.starts[entry.starts.length - 1]!;
+      if ((last.to + 1) % SLOTS_PER_DAY === slot) {
+        entry.starts[entry.starts.length - 1] = { from: last.from, to: slot };
+      } else {
+        entry.starts.push({ from: slot, to: slot });
+      }
+    }
+    return [...found.values()]
+      .map(({ rule, starts }): RowRuling => ({ ...rule, starts }))
+      .toSorted((x, y) => x.rule - y.rule);
   });
 };

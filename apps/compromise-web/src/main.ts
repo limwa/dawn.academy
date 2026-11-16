@@ -20,7 +20,7 @@ import {
   updateRow,
 } from '@dawn.academy/compromise/Availability';
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
-import { rulesForRows, SlotRuleInput, type SlotRuling } from '@dawn.academy/compromise/SlotRules';
+import { rulesForRows, type RowRuling, SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
 import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
@@ -1462,7 +1462,7 @@ const rowView = (
   row: Form['rows'][number],
   index: number,
   short: boolean,
-  rulings: ReadonlyArray<SlotRuling>,
+  rulings: ReadonlyArray<RowRuling>,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1523,6 +1523,19 @@ const rowView = (
           String(ruling.rule),
           [h.Role('note'), h.Class('border-s-4 border-amber-400 ps-2 text-sm')],
           [
+            h.strong(
+              [],
+              [
+                t.huntsStarting(
+                  Array.map(ruling.starts, ({ from, to }) =>
+                    from === to
+                      ? noteTime(form, from)
+                      : `${noteTime(form, from)} – ${noteTime(form, to)}`,
+                  ).join(' · '),
+                ),
+              ],
+            ),
+            ' ',
             ruling._tag === 'Disabled'
               ? t.slotDisabledLine
               : (ruling.direction === 'earlier' ? t.noteEarlier : t.noteLater)(

@@ -249,6 +249,7 @@ export const ru: Messages = {
   noteLater: (time) => `В некоторые дни эта охота начинается позже, в ${time}.`,
   slotDisabledLine: 'Ваш ответ сохранён, но сейчас не учитывается.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
+  huntsStarting: (times) => `Охоты, которые начинаются ${times}:`,
   noValidPair: 'Все слоты отключены, поэтому выбрать время нельзя.',
 
   privacyLink: 'Конфиденциальность',

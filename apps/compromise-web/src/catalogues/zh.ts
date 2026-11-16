@@ -214,6 +214,7 @@ export const zh: Messages = {
   noteLater: (time) => `某些日子，这场猎熊会推迟到 ${time} 开始。`,
   slotDisabledLine: '你的回答已保留，但目前不会被考虑。',
   huntNote: (hunt, note) => `${hunt}：${note}`,
+  huntsStarting: (times) => `${times} 开始的猎熊：`,
   noValidPair: '所有时段都已禁用，因此无法选出任何时间。',
 
   privacyLink: '隐私',

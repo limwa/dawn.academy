@@ -360,6 +360,18 @@ describe('slot rules under the rows', () => {
     );
   });
 
+  test('each line names the start times of the hunts it is about, on the clock shown', () => {
+    scene(
+      { update, view },
+      given(withRules([disabled, earlier])),
+      // 17:00 to 17:30 UTC and 17:35 to 18:00 UTC are an hour later in Lisbon in summer.
+      expect(text('Hunts starting 18:00 – 18:30:')).toExist(),
+      expect(text('Hunts starting 18:35 – 19:00:')).toExist(),
+      click(role('button', { name: 'Show UTC' })),
+      expect(text('Hunts starting 17:00 – 17:30:')).toExist(),
+    );
+  });
+
   test('a note states its time in the player’s local time', () => {
     scene(
       { update, view },

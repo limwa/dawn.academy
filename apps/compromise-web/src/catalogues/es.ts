@@ -245,6 +245,7 @@ export const es: Messages = {
   noteLater: (time) => `Algunos días, esta caza empieza más tarde, a las ${time}.`,
   slotDisabledLine: 'Tu respuesta se conserva, pero ahora mismo no se tiene en cuenta.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
+  huntsStarting: (times) => `Cazas que empiezan ${times}:`,
   noValidPair: 'Todos los horarios están desactivados, así que no se puede elegir ninguno.',
 
   privacyLink: 'Privacidad',

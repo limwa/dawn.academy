@@ -34,6 +34,10 @@ const note = (
   time: string,
 ): SlotRuleInput => ({ _tag: 'Note', from: at(from), to: at(to), direction, time: at(time) });
 
+/** Start ranges, both ends included, as `[from, to]` pairs of `HH:MM` UTC times. */
+const starts = (...ranges: ReadonlyArray<readonly [string, string]>) =>
+  ranges.map(([from, to]) => ({ from: at(from), to: at(to) }));
+
 const stamped = (input: SlotRuleInput, addedAt = 1): SlotRule => ({ ...input, addedAt });
 
 describe('slotInRange', () => {
@@ -264,14 +268,22 @@ describe('rulesForRow', () => {
 
   it('reports a disabled slot once, however many of the row’s hunts it covers', () => {
     expect(rulesForRow(row('17:00', '21:00'), 'UTC', winter, [disable('18:00', '19:00')])).toEqual([
-      { _tag: 'Disabled', rule: 0 },
+      { _tag: 'Disabled', rule: 0, starts: starts(['18:00', '19:00']) },
     ]);
   });
 
   it('reports a note with its direction and its UTC time', () => {
     expect(
       rulesForRow(row('17:00', '21:00'), 'UTC', winter, [note('18:00', '19:00', 'later', '19:30')]),
-    ).toEqual([{ _tag: 'Note', rule: 0, direction: 'later', time: at('19:30') }]);
+    ).toEqual([
+      {
+        _tag: 'Note',
+        rule: 0,
+        direction: 'later',
+        time: at('19:30'),
+        starts: starts(['18:00', '19:00']),
+      },
+    ]);
   });
 
   it('counts only the starts whose whole 30 minutes fit in the row', () => {
@@ -280,7 +292,7 @@ describe('rulesForRow', () => {
       [],
     );
     expect(rulesForRow(row('18:00', '18:30'), 'UTC', winter, [disable('17:00', '18:00')])).toEqual([
-      { _tag: 'Disabled', rule: 0 },
+      { _tag: 'Disabled', rule: 0, starts: starts(['18:00', '18:00']) },
     ]);
   });
 
@@ -292,9 +304,21 @@ describe('rulesForRow', () => {
         note('20:00', '20:30', 'later', '21:30'),
       ]),
     ).toEqual([
-      { _tag: 'Note', rule: 0, direction: 'earlier', time: at('16:00') },
-      { _tag: 'Disabled', rule: 1 },
-      { _tag: 'Note', rule: 2, direction: 'later', time: at('21:30') },
+      {
+        _tag: 'Note',
+        rule: 0,
+        direction: 'earlier',
+        time: at('16:00'),
+        starts: starts(['17:00', '17:30']),
+      },
+      { _tag: 'Disabled', rule: 1, starts: starts(['18:00', '18:30']) },
+      {
+        _tag: 'Note',
+        rule: 2,
+        direction: 'later',
+        time: at('21:30'),
+        starts: starts(['20:00', '20:30']),
+      },
     ]);
   });
 
@@ -304,7 +328,13 @@ describe('rulesForRow', () => {
     const rules = [note('19:00', '19:30', 'later', '20:30')];
     const local = row('20:00', '20:30');
     expect(rulesForRow(local, 'Europe/Lisbon', summer, rules)).toEqual([
-      { _tag: 'Note', rule: 0, direction: 'later', time: at('20:30') },
+      {
+        _tag: 'Note',
+        rule: 0,
+        direction: 'later',
+        time: at('20:30'),
+        starts: starts(['19:00', '19:00']),
+      },
     ]);
     expect(rulesForRow(local, 'Europe/Lisbon', winter, rules)).toEqual([]);
   });
@@ -328,8 +358,40 @@ describe('rulesForRow', () => {
 
   it('handles a row that runs past midnight', () => {
     expect(rulesForRow(row('23:00', '01:00'), 'UTC', winter, [disable('00:00', '00:30')])).toEqual([
-      { _tag: 'Disabled', rule: 0 },
+      { _tag: 'Disabled', rule: 0, starts: starts(['00:00', '00:30']) },
     ]);
+  });
+
+  it('keeps a range of starts that runs past midnight in one piece', () => {
+    expect(rulesForRow(row('23:00', '01:00'), 'UTC', winter, [disable('23:30', '00:10')])).toEqual([
+      { _tag: 'Disabled', rule: 0, starts: starts(['23:30', '00:10']) },
+    ]);
+  });
+
+  it('names the starts of each rule, on the UTC clock, whatever the player’s zone', () => {
+    // Lisbon is on UTC+0 in winter. Free 18:00 to 20:00 brings the hunts starting 18:00 to 19:30.
+    const rules = [
+      disable('19:00', '19:30'),
+      note('18:35', '18:55', 'earlier', '18:30'),
+      note('19:35', '20:00', 'later', '20:05'),
+    ];
+    expect(rulesForRow(row('18:00', '20:00'), 'Europe/Lisbon', winter, rules)).toEqual([
+      { _tag: 'Disabled', rule: 0, starts: starts(['19:00', '19:30']) },
+      {
+        _tag: 'Note',
+        rule: 1,
+        direction: 'earlier',
+        time: at('18:30'),
+        starts: starts(['18:35', '18:55']),
+      },
+    ]);
+    expect(rulesForRow(row('18:00', '20:05'), 'Europe/Lisbon', winter, rules)[2]).toEqual({
+      _tag: 'Note',
+      rule: 2,
+      direction: 'later',
+      time: at('20:05'),
+      starts: starts(['19:35', '19:35']),
+    });
   });
 });
 
@@ -341,7 +403,9 @@ describe('rulesForRow with two disabling rules', () => {
         disable('17:00', '17:30'),
         disable('19:00', '19:30'),
       ]),
-    ).toEqual([{ _tag: 'Disabled', rule: 0 }]);
+    ).toEqual([
+      { _tag: 'Disabled', rule: 0, starts: starts(['17:00', '17:30'], ['19:00', '19:30']) },
+    ]);
   });
 });
 
@@ -368,7 +432,7 @@ describe('rulesForRows', () => {
 
   it('answers once per row, in order', () => {
     expect(rulesForRows(rows, 'UTC', winter, [disable('18:00', '18:00')])).toEqual([
-      [{ _tag: 'Disabled', rule: 0 }],
+      [{ _tag: 'Disabled', rule: 0, starts: starts(['18:00', '18:00']) }],
       [],
     ]);
   });
@@ -377,7 +441,7 @@ describe('rulesForRows', () => {
     // 20:10 to 20:40 fits in neither row alone, but the player counts for it (Usually, the weaker
     // of the two): its start is in the first row.
     expect(rulesForRows(rows, 'UTC', winter, [disable('20:10', '20:20')])).toEqual([
-      [{ _tag: 'Disabled', rule: 0 }],
+      [{ _tag: 'Disabled', rule: 0, starts: starts(['20:10', '20:20']) }],
       [],
     ]);
   });
@@ -395,7 +459,7 @@ describe('rulesForRows', () => {
   it('reads a row that covers the whole day', () => {
     const day: ReadonlyArray<Row> = [{ from: '00:00', to: '00:00', availability: 'always' }];
     expect(rulesForRows(day, 'UTC', winter, [disable('12:00', '12:00')])).toEqual([
-      [{ _tag: 'Disabled', rule: 0 }],
+      [{ _tag: 'Disabled', rule: 0, starts: starts(['12:00', '12:00']) }],
     ]);
   });
 

@@ -299,6 +299,7 @@ export const ar: Messages = {
   noteLater: (time) => `في بعض الأيام يبدأ هذا الصيد متأخرًا، في ${ltr(time)}.`,
   slotDisabledLine: 'إجابتك محفوظة، لكنها غير محتسبة الآن.',
   huntNote: (hunt, note) => `${ltr(hunt)}: ${note}`,
+  huntsStarting: (times) => `عمليات الصيد التي تبدأ ${ltr(times)}:`,
   noValidPair: 'جميع الأوقات معطّلة، لذلك لا يمكن اختيار أي موعد.',
 
   privacyLink: 'الخصوصية',

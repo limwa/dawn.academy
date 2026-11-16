@@ -210,6 +210,8 @@ export interface Messages {
   readonly noteLater: (time: string) => string;
   readonly slotDisabledLine: string;
   readonly huntNote: (hunt: string, note: string) => string;
+  /** Which hunts of a time a slot rule is about: their start times, as the screen shows them. */
+  readonly huntsStarting: (times: string) => string;
   readonly noValidPair: string;
 
   /** The privacy page, and the link to it that every screen shows. */

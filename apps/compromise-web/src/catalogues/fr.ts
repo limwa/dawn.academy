@@ -248,6 +248,7 @@ export const fr: Messages = {
   slotDisabledLine:
     "Votre réponse est conservée, mais elle n'est pas prise en compte pour le moment.",
   huntNote: (hunt, note) => `${hunt} : ${note}`,
+  huntsStarting: (times) => `Chasses qui commencent ${times} :`,
   noValidPair: 'Tous les créneaux sont désactivés : aucun horaire ne peut être choisi.',
 
   privacyLink: 'Confidentialité',

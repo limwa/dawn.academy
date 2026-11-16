@@ -254,6 +254,7 @@ export const uk: Messages = {
   noteLater: (time) => `В окремі дні це полювання починається пізніше, о ${time}.`,
   slotDisabledLine: 'Вашу відповідь збережено, але зараз її не враховують.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
+  huntsStarting: (times) => `Полювання, які починаються ${times}:`,
   noValidPair: 'Усі слоти вимкнено, тож обрати час неможливо.',
 
   privacyLink: 'Конфіденційність',

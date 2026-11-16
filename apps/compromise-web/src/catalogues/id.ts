@@ -223,6 +223,7 @@ export const id: Messages = {
   noteLater: (time) => `Pada beberapa hari, perburuan ini dimulai lebih lambat, pukul ${time}.`,
   slotDisabledLine: 'Jawabanmu disimpan, tetapi saat ini tidak dipertimbangkan.',
   huntNote: (hunt, note) => `${hunt}: ${note}`,
+  huntsStarting: (times) => `Perburuan yang dimulai ${times}:`,
   noValidPair: 'Semua slot dinonaktifkan, jadi tidak ada jadwal yang bisa dipilih.',
 
   privacyLink: 'Privasi',
