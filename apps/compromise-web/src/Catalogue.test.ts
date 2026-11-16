@@ -65,7 +65,7 @@ describe.each(languages)('the %s catalogue', (language) => {
     [0, 1, 2, 3, 5, 11, 21, 22, 100].forEach((count) => {
       const saidInWords = language === 'ar' && count < 3;
       if (!saidInWords) {
-        expect(messages.playersCount(count)).toContain(String(count));
+        expect(messages.onlyAtThisHunt(count)).toContain(String(count));
         expect(messages.rosterSize(count)).toContain(String(count));
       }
       expect(messages.noResponseHeading(count)).toContain(String(count));
@@ -89,43 +89,45 @@ describe.each(languages)('the %s catalogue', (language) => {
 
 describe('the plural forms', () => {
   test('Russian counts 1, 2, 5 and 21 differently', () => {
-    const { playersCount } = catalogues.ru;
-    expect(new Set([1, 2, 5, 21, 22, 11].map(playersCount)).size).toBe(6);
-    expect(playersCount(21).replace('21', '')).toBe(playersCount(1).replace('1', ''));
-    expect(playersCount(22).replace('22', '')).toBe(playersCount(2).replace('2', ''));
-    expect(playersCount(11).replace('11', '')).toBe(playersCount(5).replace('5', ''));
+    const { onlyAtThisHunt } = catalogues.ru;
+    expect(new Set([1, 2, 5, 21, 22, 11].map(onlyAtThisHunt)).size).toBe(6);
+    expect(onlyAtThisHunt(21).replace('21', '')).toBe(onlyAtThisHunt(1).replace('1', ''));
+    expect(onlyAtThisHunt(22).replace('22', '')).toBe(onlyAtThisHunt(2).replace('2', ''));
+    expect(onlyAtThisHunt(11).replace('11', '')).toBe(onlyAtThisHunt(5).replace('5', ''));
   });
 
   test('Ukrainian counts 1, 2, 5 and 21 differently', () => {
-    const { playersCount } = catalogues.uk;
-    expect(playersCount(21).replace('21', '')).toBe(playersCount(1).replace('1', ''));
-    expect(playersCount(2).replace('2', '')).not.toBe(playersCount(5).replace('5', ''));
+    const { onlyAtThisHunt } = catalogues.uk;
+    expect(onlyAtThisHunt(21).replace('21', '')).toBe(onlyAtThisHunt(1).replace('1', ''));
+    expect(onlyAtThisHunt(2).replace('2', '')).not.toBe(onlyAtThisHunt(5).replace('5', ''));
   });
 
   test('Arabic has a form for each of zero, one, two, few, many and other', () => {
-    const { playersCount } = catalogues.ar;
+    const { onlyAtThisHunt } = catalogues.ar;
     const forms = [0, 1, 2, 3, 11, 100].map((count) =>
-      playersCount(count).replace(String(count), ''),
+      onlyAtThisHunt(count).replace(String(count), ''),
     );
     expect(new Set(forms).size).toBe(6);
-    expect(playersCount(3)).toBe('3 لاعبين');
-    expect(playersCount(11)).toBe('11 لاعبًا');
-    expect(playersCount(100)).toBe('100 لاعب');
+    expect(onlyAtThisHunt(3)).toBe('3 لاعبين في هذا الصيد فقط');
+    expect(onlyAtThisHunt(11)).toBe('11 لاعبًا في هذا الصيد فقط');
+    expect(onlyAtThisHunt(100)).toBe('100 لاعب في هذا الصيد فقط');
   });
 
   test('English and French keep one and many apart', () => {
-    expect(catalogues.en.playersCount(1)).not.toBe(catalogues.en.playersCount(2).replace('2', '1'));
-    expect(catalogues.fr.playersCount(1).replace('1', '')).not.toBe(
-      catalogues.fr.playersCount(2).replace('2', ''),
+    expect(catalogues.en.onlyAtThisHunt(1)).not.toBe(
+      catalogues.en.onlyAtThisHunt(2).replace('2', '1'),
+    );
+    expect(catalogues.fr.onlyAtThisHunt(1).replace('1', '')).not.toBe(
+      catalogues.fr.onlyAtThisHunt(2).replace('2', ''),
     );
   });
 
   test('Indonesian and Chinese do not decline', () => {
-    expect(catalogues.id.playersCount(1).replace('1', '')).toBe(
-      catalogues.id.playersCount(5).replace('5', ''),
+    expect(catalogues.id.onlyAtThisHunt(1).replace('1', '')).toBe(
+      catalogues.id.onlyAtThisHunt(5).replace('5', ''),
     );
-    expect(catalogues.zh.playersCount(1).replace('1', '')).toBe(
-      catalogues.zh.playersCount(5).replace('5', ''),
+    expect(catalogues.zh.onlyAtThisHunt(1).replace('1', '')).toBe(
+      catalogues.zh.onlyAtThisHunt(5).replace('5', ''),
     );
   });
 });

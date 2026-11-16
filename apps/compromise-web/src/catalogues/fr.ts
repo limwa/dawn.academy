@@ -170,19 +170,19 @@ export const fr: Messages = {
   alternativeHeading: 'Horaires alternatifs',
   backToBest: '← Retour aux meilleurs horaires',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) =>
+  onlyAtThisHunt: (count) =>
     pluralize('fr', count, {
-      one: `${count} joueur`,
-      many: `${count} joueurs`,
-      other: `${count} joueurs`,
+      one: `${count} joueur seulement à cette chasse`,
+      many: `${count} joueurs seulement à cette chasse`,
+      other: `${count} joueurs seulement à cette chasse`,
     }),
   tiedStarts: (from, to) => `Tout départ de ${from} à ${to} est aussi bon`,
   expectedAttendance: 'participation attendue',
-  moreCanJoinEither: (count) =>
+  canJoinEither: (count) =>
     pluralize('fr', count, {
-      one: `${count} de plus peut rejoindre l'une ou l'autre chasse`,
-      many: `${count} de plus peuvent rejoindre l'une ou l'autre chasse`,
-      other: `${count} de plus peuvent rejoindre l'une ou l'autre chasse`,
+      one: `${count} joueur peut rejoindre l'une ou l'autre chasse`,
+      many: `${count} joueurs peuvent rejoindre l'une ou l'autre chasse`,
+      other: `${count} joueurs peuvent rejoindre l'une ou l'autre chasse`,
     }),
   respondedOfRoster: (responded, roster) => `${responded} joueurs sur ${roster} ont répondu`,
   validUntil: (date) => `Ces horaires sont valables jusqu'au ${date}`,

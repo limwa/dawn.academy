@@ -157,10 +157,12 @@ export interface Messages {
   readonly alternativeHeading: string;
   readonly backToBest: string;
   readonly huntName: (hunt: 1 | 2) => string;
-  readonly playersCount: (count: number) => string;
+  /** On a hunt card: the players who can come to that hunt and not the other. */
+  readonly onlyAtThisHunt: (count: number) => string;
   readonly tiedStarts: (from: string, to: string) => string;
   readonly expectedAttendance: string;
-  readonly moreCanJoinEither: (count: number) => string;
+  /** Flexible players, who are already counted in the expected attendance. */
+  readonly canJoinEither: (count: number) => string;
   readonly respondedOfRoster: (responded: number, roster: number) => string;
   readonly validUntil: (date: string) => string;
   readonly addsNobody: (hunt: string) => string;

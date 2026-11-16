@@ -156,10 +156,10 @@ export const zh: Messages = {
   alternativeHeading: '备选时间',
   backToBest: '← 返回最佳时间',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) => pluralize('zh', count, { other: `${count} 名玩家` }),
+  onlyAtThisHunt: (count) => pluralize('zh', count, { other: `${count} 名玩家只能参加这一场` }),
   tiedStarts: (from, to) => `${from} – ${to} 之间的任何开始时间都同样好`,
   expectedAttendance: '预计出席',
-  moreCanJoinEither: (count) => pluralize('zh', count, { other: `另有 ${count} 人可参加任一场` }),
+  canJoinEither: (count) => pluralize('zh', count, { other: `${count} 名玩家可参加任一场` }),
   respondedOfRoster: (responded, roster) => `${roster} 名玩家中已有 ${responded} 人回复`,
   validUntil: (date) => `这些时间有效期至 ${date}`,
   addsNobody: (hunt) =>

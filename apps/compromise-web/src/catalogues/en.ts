@@ -164,11 +164,18 @@ export const en: Messages = {
   alternativeHeading: 'Alternative schedules',
   backToBest: '← Back to the best schedules',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) =>
-    pluralize('en', count, { one: `${count} player`, other: `${count} players` }),
+  onlyAtThisHunt: (count) =>
+    pluralize('en', count, {
+      one: `${count} player only at this hunt`,
+      other: `${count} players only at this hunt`,
+    }),
   tiedStarts: (from, to) => `Any start from ${from} – ${to} is equally good`,
   expectedAttendance: 'expected attendance',
-  moreCanJoinEither: (count) => `${count} more can join either hunt`,
+  canJoinEither: (count) =>
+    pluralize('en', count, {
+      one: `${count} player can join either hunt`,
+      other: `${count} players can join either hunt`,
+    }),
   respondedOfRoster: (responded, roster) => `${responded} of ${roster} players responded`,
   validUntil: (date) => `These schedules are valid until ${date}`,
   addsNobody: (hunt) =>

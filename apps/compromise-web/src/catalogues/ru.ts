@@ -170,21 +170,21 @@ export const ru: Messages = {
   alternativeHeading: 'Другое время',
   backToBest: '← Назад к лучшему времени',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) =>
+  onlyAtThisHunt: (count) =>
     pluralize('ru', count, {
-      one: `${count} игрок`,
-      few: `${count} игрока`,
-      many: `${count} игроков`,
-      other: `${count} игрока`,
+      one: `${count} игрок только на этой охоте`,
+      few: `${count} игрока только на этой охоте`,
+      many: `${count} игроков только на этой охоте`,
+      other: `${count} игрока только на этой охоте`,
     }),
   tiedStarts: (from, to) => `Любое начало с ${from} по ${to} одинаково хорошо`,
   expectedAttendance: 'ожидаемая явка',
-  moreCanJoinEither: (count) =>
+  canJoinEither: (count) =>
     pluralize('ru', count, {
-      one: `Ещё ${count} может прийти на любую охоту`,
-      few: `Ещё ${count} могут прийти на любую охоту`,
-      many: `Ещё ${count} могут прийти на любую охоту`,
-      other: `Ещё ${count} могут прийти на любую охоту`,
+      one: `${count} игрок может прийти на любую охоту`,
+      few: `${count} игрока могут прийти на любую охоту`,
+      many: `${count} игроков могут прийти на любую охоту`,
+      other: `${count} игрока могут прийти на любую охоту`,
     }),
   respondedOfRoster: (responded, roster) => `Ответили: ${responded} из ${roster}`,
   validUntil: (date) => `Это время действует до ${date}`,

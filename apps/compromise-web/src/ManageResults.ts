@@ -103,7 +103,7 @@ const huntCard = <Message>(
       h.p([h.Class(`text-sm font-bold ${huntStyle[hunt].text}`)], [t.huntName(hunt)]),
       h.p([h.Class('text-3xl font-bold'), h.Dir('ltr')], [slotTime(slot, offset)]),
       h.p([h.Class('text-xs')], [showLocal ? t.yourTime : t.utcLabel]),
-      h.p([h.Class('text-sm')], [t.playersCount(count)]),
+      h.p([h.Class('text-sm')], [t.onlyAtThisHunt(count)]),
       ...(tied === undefined
         ? []
         : [
@@ -529,7 +529,7 @@ const loadedView = <Message>(
             [],
             [
               h.strong([h.Class('text-2xl')], [formatCount(option.attendance)]),
-              ` ${t.expectedAttendance} · ${t.moreCanJoinEither(option.counts.flexible)}`,
+              ` ${t.expectedAttendance} · ${t.canJoinEither(option.counts.flexible)}`,
             ],
           ),
           responded,

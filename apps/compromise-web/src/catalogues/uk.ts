@@ -174,21 +174,21 @@ export const uk: Messages = {
   alternativeHeading: 'Інший час',
   backToBest: '← Назад до найкращого часу',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) =>
+  onlyAtThisHunt: (count) =>
     pluralize('uk', count, {
-      one: `${count} гравець`,
-      few: `${count} гравці`,
-      many: `${count} гравців`,
-      other: `${count} гравця`,
+      one: `${count} гравець тільки на цьому полюванні`,
+      few: `${count} гравці тільки на цьому полюванні`,
+      many: `${count} гравців тільки на цьому полюванні`,
+      other: `${count} гравця тільки на цьому полюванні`,
     }),
   tiedStarts: (from, to) => `Будь-який початок з ${from} по ${to} однаково добрий`,
   expectedAttendance: 'очікувана явка',
-  moreCanJoinEither: (count) =>
+  canJoinEither: (count) =>
     pluralize('uk', count, {
-      one: `Ще ${count} може прийти на будь-яке полювання`,
-      few: `Ще ${count} можуть прийти на будь-яке полювання`,
-      many: `Ще ${count} можуть прийти на будь-яке полювання`,
-      other: `Ще ${count} можуть прийти на будь-яке полювання`,
+      one: `${count} гравець може прийти на будь-яке полювання`,
+      few: `${count} гравці можуть прийти на будь-яке полювання`,
+      many: `${count} гравців можуть прийти на будь-яке полювання`,
+      other: `${count} гравця можуть прийти на будь-яке полювання`,
     }),
   respondedOfRoster: (responded, roster) => `Відповіли: ${responded} з ${roster}`,
   validUntil: (date) => `Цей час діє до ${date}`,

@@ -19,9 +19,31 @@ describe('the results screen of the poll creator', () => {
       expect(text('BT1')).toExist(),
       expect(text('10:00')).toExist(),
       expect(text('20:00')).toExist(),
-      expect(text('2 players')).toExist(),
-      expect(text('1 player')).toExist(),
+      expect(text('2 players only at this hunt')).toExist(),
+      expect(text('1 player only at this hunt')).toExist(),
       expect(text('Times in UTC')).toExist(),
+    );
+  });
+
+  test('counts a flexible player in the attendance and on neither card', () => {
+    scene(
+      { update, view },
+      given(
+        resultsModel(
+          withAdded({
+            options: [
+              {
+                ...sampleResults.selection!.options[0]!,
+                attendance: 1,
+                counts: { bt1Only: 0, bt2Only: 0, flexible: 1, neither: 0 },
+              },
+            ],
+          }),
+        ),
+      ),
+      expect(text(/1 player can join either hunt/)).toExist(),
+      expect(text(/more can join/)).not.toExist(),
+      expect(text('0 players only at this hunt')).toExist(),
     );
   });
 

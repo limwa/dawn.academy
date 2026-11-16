@@ -162,11 +162,12 @@ export const id: Messages = {
   alternativeHeading: 'Jadwal alternatif',
   backToBest: '← Kembali ke jadwal terbaik',
   huntName: (hunt) => `BT${hunt}`,
-  playersCount: (count) => pluralize('id', count, { other: `${count} pemain` }),
+  onlyAtThisHunt: (count) =>
+    pluralize('id', count, { other: `${count} pemain hanya di perburuan ini` }),
   tiedStarts: (from, to) => `Mulai kapan pun dari ${from} – ${to} sama baiknya`,
   expectedAttendance: 'perkiraan kehadiran',
-  moreCanJoinEither: (count) =>
-    pluralize('id', count, { other: `${count} lagi bisa ikut perburuan mana pun` }),
+  canJoinEither: (count) =>
+    pluralize('id', count, { other: `${count} pemain bisa ikut perburuan mana pun` }),
   respondedOfRoster: (responded, roster) => `${responded} dari ${roster} pemain sudah menjawab`,
   validUntil: (date) => `Jadwal ini berlaku sampai ${date}`,
   addsNobody: (hunt) =>
