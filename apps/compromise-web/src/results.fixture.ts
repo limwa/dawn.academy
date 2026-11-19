@@ -51,6 +51,7 @@ export const sampleResults: ManagementResults = {
 
 export const resultsModel = (results: ManagementResults = sampleResults): Model => ({
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Manage',
@@ -80,6 +81,7 @@ export const playerResultsModel = (
   overrides: { showLocal?: boolean } = {},
 ): Model => ({
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Poll',

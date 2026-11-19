@@ -19,12 +19,13 @@ const homeUrl: Url = {
 
 const pollUrl: Url = { ...homeUrl, pathname: '/poll/abc234' };
 
-const homeIn = (language: Model['language']): Model => init({ language }, homeUrl).model;
+const homeIn = (language: Model['language']): Model =>
+  init({ language, clock: 'h23' }, homeUrl).model;
 
 describe('starting the app', () => {
   test('opens in the language it is told to start in', () => {
     expect(homeIn('ru').language).toBe('ru');
-    expect(init({ language: 'zh' }, pollUrl).model.language).toBe('zh');
+    expect(init({ language: 'zh', clock: 'h23' }, pollUrl).model.language).toBe('zh');
   });
 });
 

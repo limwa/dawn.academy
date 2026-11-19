@@ -8,6 +8,10 @@ export const id: Messages = {
   languageLabel: 'Bahasa',
   hourLabel: 'Jam',
   minuteLabel: 'Menit',
+  clockLabel: 'Format jam',
+  twelveHourClock: '12 jam',
+  twentyFourHourClock: '24 jam',
+  periodLabel: 'AM atau PM',
   pageNotFound: 'Halaman tidak ditemukan',
 
   createPollHeading: 'Buat polling',
@@ -250,5 +254,5 @@ export const id: Messages = {
   privacyAddresses:
     'Alamat pengunjung hanya dipakai untuk membatasi seberapa sering satu pengunjung dapat mencoba PIN atau membuat polling. Alamat itu tidak pernah disimpan.',
   privacyBrowser:
-    'Browsermu hanya menyimpan pilihan bahasamu dan PIN setiap polling yang kamu buka.',
+    'Browsermu hanya menyimpan pilihan bahasa dan format jam (12 atau 24 jam) milikmu, serta PIN setiap polling yang kamu buka.',
 };

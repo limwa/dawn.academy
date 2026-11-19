@@ -49,6 +49,7 @@ const roster = [
 
 const manageModel = (ready: Record<string, unknown> = {}, load: object = {}): Model => ({
   language: 'en',
+  clock: 'h23',
   origin,
   page: {
     _tag: 'Manage',
@@ -254,6 +255,7 @@ describe('players after closing', () => {
       { update, view },
       given({
         language: 'en',
+        clock: 'h23',
         origin,
         page: {
           _tag: 'Poll',

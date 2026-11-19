@@ -2,12 +2,20 @@ import { pluralize } from '../Language';
 import type { Messages } from '../Messages';
 
 /**
- * Arabic runs right to left, but a time, a time range, a time zone, a hunt name and `(UTC)` are
- * read left to right. Inside a sentence each one is wrapped in left-to-right isolates (U+2066 and
- * U+2069), so that it keeps its own order and the punctuation around it stays where the sentence
- * puts it. A player name never goes in a sentence at all.
+ * Arabic runs right to left, but a time zone, a hunt name and `(UTC)` are read left to right.
+ * Inside a sentence each one is wrapped in left-to-right isolates (U+2066 and U+2069), so that it
+ * keeps its own order and the punctuation around it stays where the sentence puts it. A player name
+ * never goes in a sentence at all.
  */
 const ltr = (text: string): string => `⁦${text}⁩`;
+
+/**
+ * A time, or a range of times, is wrapped in first-strong isolates (U+2068 and U+2069) instead. On
+ * the 24-hour clock it is digits only, so it runs left to right, as `ltr` would keep it. On the
+ * 12-hour clock it carries the Arabic `ص` or `م`, so it runs right to left with it, and a range
+ * reads from its right end.
+ */
+const time = (text: string): string => `⁨${text}⁩`;
 
 interface Noun {
   readonly one: string;
@@ -66,6 +74,10 @@ export const ar: Messages = {
   languageLabel: 'اللغة',
   hourLabel: 'الساعة',
   minuteLabel: 'الدقيقة',
+  clockLabel: 'تنسيق الوقت',
+  twelveHourClock: '12 ساعة',
+  twentyFourHourClock: '24 ساعة',
+  periodLabel: 'ص أو م',
   pageNotFound: 'الصفحة غير موجودة',
 
   createPollHeading: 'إنشاء استطلاع',
@@ -222,7 +234,7 @@ export const ar: Messages = {
   backToBest: 'العودة إلى أفضل المواعيد →',
   huntName: (hunt) => `BT${hunt}`,
   onlyAtThisHunt: (count) => `${counted(count, player)} في هذا الصيد فقط`,
-  tiedStarts: (from, to) => `أي بداية من ${ltr(`${from} – ${to}`)} جيدة بالقدر نفسه`,
+  tiedStarts: (from, to) => `أي بداية من ${time(`${from} – ${to}`)} جيدة بالقدر نفسه`,
   expectedAttendance: 'الحضور المتوقع',
   canJoinEither: (count) =>
     pluralize('ar', count, {
@@ -247,7 +259,7 @@ export const ar: Messages = {
   groupEither: 'أي من الصيدين',
   groupNeither: 'لا أيٌّ منهما',
   otherOptionsHeading: 'خيارات أخرى',
-  optionPair: (bt1, bt2) => `${ltr(bt1)} و ${ltr(bt2)}`,
+  optionPair: (bt1, bt2) => `${time(bt1)} و ${time(bt2)}`,
   optionBest: 'الأفضل',
   optionBelow: (amount) => ltr(`−${amount}`),
   noResponseHeading: (count) => `لم يجيبوا بعد · ${count}`,
@@ -294,11 +306,11 @@ export const ar: Messages = {
       other: `القاعدة ${position}: ${count} لاعب أجابوا قبل وجود هذه الملاحظة.`,
     }),
 
-  noteEarlier: (time) => `في بعض الأيام يبدأ هذا الصيد مبكرًا، في ${ltr(time)}.`,
-  noteLater: (time) => `في بعض الأيام يبدأ هذا الصيد متأخرًا، في ${ltr(time)}.`,
+  noteEarlier: (at) => `في بعض الأيام يبدأ هذا الصيد مبكرًا، في ${time(at)}.`,
+  noteLater: (at) => `في بعض الأيام يبدأ هذا الصيد متأخرًا، في ${time(at)}.`,
   slotDisabledLine: 'إجابتك محفوظة، لكنها غير محتسبة الآن.',
   huntNote: (hunt, note) => `${ltr(hunt)}: ${note}`,
-  huntsStarting: (times) => `عمليات الصيد التي تبدأ ${ltr(times)}:`,
+  huntsStarting: (times) => `عمليات الصيد التي تبدأ ${time(times)}:`,
   noValidPair: 'جميع الأوقات معطّلة، لذلك لا يمكن اختيار أي موعد.',
 
   privacyLink: 'الخصوصية',
@@ -323,5 +335,6 @@ export const ar: Messages = {
   privacyNoTracking: 'لا توجد تحليلات ولا تتبّع، ولا يرسل التطبيق أي طلبات إلى مواقع أخرى.',
   privacyAddresses:
     'تُستخدم عناوين الزوار فقط للحد من عدد مرات محاولة الزائر الواحد إدخال رمز PIN أو إنشاء استطلاعات. ولا تُخزَّن أبدًا.',
-  privacyBrowser: 'يحفظ متصفحك فقط اللغة التي اخترتها ورمز PIN لكل استطلاع تفتحه.',
+  privacyBrowser:
+    'يحفظ متصفحك فقط اللغة وتنسيق الوقت (12 أو 24 ساعة) اللذين اخترتهما، ورمز PIN لكل استطلاع تفتحه.',
 };

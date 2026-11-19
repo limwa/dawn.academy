@@ -16,7 +16,7 @@ export const languageSwitcherView = <M>(
   h: HtmlBuilder<M>,
 ): Html =>
   h.div(
-    [h.Class('mx-auto flex max-w-md items-center justify-end gap-2 px-6 pt-4 text-sm')],
+    [h.Class('flex items-center gap-2')],
     [
       h.label([h.For('language')], [t.languageLabel]),
       h.select(

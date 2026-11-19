@@ -8,6 +8,10 @@ export const en: Messages = {
   languageLabel: 'Language',
   hourLabel: 'Hour',
   minuteLabel: 'Minute',
+  clockLabel: 'Time format',
+  twelveHourClock: '12h',
+  twentyFourHourClock: '24h',
+  periodLabel: 'AM or PM',
   pageNotFound: 'Page not found',
 
   createPollHeading: 'Create a poll',
@@ -260,5 +264,5 @@ export const en: Messages = {
   privacyAddresses:
     'Visitor addresses are used only to limit how often one visitor can try PINs or create polls. They are never stored.',
   privacyBrowser:
-    'Your browser stores only your language choice and the PIN of each poll you open.',
+    'Your browser stores only your choices of language and of 12- or 24-hour clock, and the PIN of each poll you open.',
 };

@@ -1,5 +1,5 @@
 import { ManagementResults, PlayerResultsBody } from '@dawn.academy/compromise/Api';
-import { formatTime, SLOT_MINUTES, SLOTS_PER_DAY } from '@dawn.academy/compromise/Availability';
+import { SLOT_MINUTES, SLOTS_PER_DAY } from '@dawn.academy/compromise/Availability';
 import type {
   GroupMember,
   PairSummary,
@@ -12,7 +12,15 @@ import { Array, Schema } from 'effect';
 import type { Html, HtmlBuilder } from 'foldkit/html';
 import { defineTaggedUnion } from 'foldkit/schema';
 
-import type { Language, Messages } from './Catalogue';
+import type { Messages } from './Catalogue';
+import {
+  clockDirection,
+  clockHour,
+  clockTime,
+  clockTimeParts,
+  type TimeStyle,
+  twentyFourHour,
+} from './Clock';
 import { zoneLabel } from './Form';
 import { formatUtcDate } from './Shared';
 
@@ -57,9 +65,20 @@ export interface ResultsEvents<Message> {
   readonly toggleLocal: Message;
 }
 
-/** The time of a slot's start as the screen shows it: UTC, or shifted by `offset` minutes. */
-export const slotTime = (slot: number, offset: number): string =>
-  formatTime(slot * SLOT_MINUTES + offset);
+/**
+ * How the results show times: in UTC on the 24-hour clock, or in the viewer's own time, shifted by
+ * `offset` minutes, on the clock they read.
+ */
+interface ShownTimes {
+  readonly offset: number;
+  readonly style: TimeStyle;
+}
+
+/** The time of a slot's start as the screen shows it. */
+const slotMinutes = (slot: number, shown: ShownTimes): number => slot * SLOT_MINUTES + shown.offset;
+
+const slotTime = (slot: number, shown: ShownTimes): string =>
+  clockTime(slotMinutes(slot, shown), shown.style);
 
 /** Expected attendance is a multiple of 0.5: whole numbers show without a decimal. */
 const formatCount = (value: number): string =>
@@ -69,12 +88,6 @@ const huntStyle = {
   1: { border: 'border-t-blue-500', band: 'bg-blue-500', text: 'text-blue-700' },
   2: { border: 'border-t-fuchsia-500', band: 'bg-fuchsia-500', text: 'text-fuchsia-700' },
 } as const;
-
-/** The `HH:MM – HH:MM` range of a run of start times, or just the time when it is a single one. */
-const rangeLabel = (range: SlotRange, offset: number): string | undefined =>
-  range.from === range.to
-    ? undefined
-    : `${slotTime(range.from, offset)} – ${slotTime(range.to, offset)}`;
 
 const playerName = <Message>(name: string, h: HtmlBuilder<Message>): Html => h.bdi([], [name]);
 
@@ -91,25 +104,31 @@ const huntCard = <Message>(
   slot: number,
   count: number,
   range: SlotRange,
-  offset: number,
+  shown: ShownTimes,
   showLocal: boolean,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const tied = rangeLabel(range, offset);
+  const tied = range.from !== range.to;
   return h.div(
     [h.Class(`flex flex-1 flex-col gap-1 border border-t-4 p-3 ${huntStyle[hunt].border}`)],
     [
       h.p([h.Class(`text-sm font-bold ${huntStyle[hunt].text}`)], [t.huntName(hunt)]),
-      h.p([h.Class('text-3xl font-bold'), h.Dir('ltr')], [slotTime(slot, offset)]),
+      h.p(
+        [h.Class('text-3xl font-bold'), h.Dir(clockDirection(shown.style))],
+        // NOTE: The AM or PM marker is set smaller, so that 11:55 PM fits half a phone's width.
+        Array.map(clockTimeParts(slotMinutes(slot, shown), shown.style), ({ text, isPeriod }) =>
+          isPeriod ? h.span([h.Class('text-lg')], [text]) : text,
+        ),
+      ),
       h.p([h.Class('text-xs')], [showLocal ? t.yourTime : t.utcLabel]),
       h.p([h.Class('text-sm')], [t.onlyAtThisHunt(count)]),
-      ...(tied === undefined
+      ...(!tied
         ? []
         : [
             h.p(
               [h.Class('text-xs')],
-              [t.tiedStarts(slotTime(range.from, offset), slotTime(range.to, offset))],
+              [t.tiedStarts(slotTime(range.from, shown), slotTime(range.to, shown))],
             ),
           ]),
     ],
@@ -120,7 +139,7 @@ const huntCard = <Message>(
 const noteLine = (
   hunt: 1 | 2,
   note: ScheduleNote | null,
-  offset: number,
+  shown: ShownTimes,
   t: Messages,
 ): ReadonlyArray<string> =>
   note === null
@@ -128,19 +147,19 @@ const noteLine = (
     : [
         t.huntNote(
           t.huntName(hunt),
-          (note.direction === 'earlier' ? t.noteEarlier : t.noteLater)(slotTime(note.time, offset)),
+          (note.direction === 'earlier' ? t.noteEarlier : t.noteLater)(slotTime(note.time, shown)),
         ),
       ];
 
 const flags = <Message>(
   option: PairSummary,
-  offset: number,
+  shown: ShownTimes,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
   const notes = [
-    ...noteLine(1, option.notes.bt1, offset, t),
-    ...noteLine(2, option.notes.bt2, offset, t),
+    ...noteLine(1, option.notes.bt1, shown, t),
+    ...noteLine(2, option.notes.bt2, shown, t),
     ...(option.addsNobody.bt1 ? [t.addsNobody(t.huntName(1))] : []),
     ...(option.addsNobody.bt2 ? [t.addsNobody(t.huntName(2))] : []),
   ];
@@ -171,7 +190,7 @@ const percent = (cells: number): string => `${(cells / SLOTS_PER_DAY) * 100}%`;
 const chartView = <Message>(
   selection: Pick<Selected, 'slots' | 'disabled'>,
   option: PairSummary,
-  offset: number,
+  shown: ShownTimes,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -182,7 +201,8 @@ const chartView = <Message>(
     { hunt: 2, slot: option.bt2 },
   ] as const;
   return h.div(
-    // NOTE: The chart and the times along it run left to right in every language.
+    // NOTE: The chart runs left to right in every language, and so do the times along it, unless
+    // a right-to-left language writes them with its own AM or PM marker.
     [h.Class('flex flex-col gap-1'), h.Dir('ltr')],
     [
       h.div(
@@ -244,7 +264,11 @@ const chartView = <Message>(
       h.div(
         [h.Class('flex justify-between text-xs')],
         Array.map([0, 72, 144, 216, 288], (cell) =>
-          h.keyed('span')(String(cell), [], [slotTime(cell, offset)]),
+          h.keyed('span')(
+            String(cell),
+            [h.Dir(clockDirection(shown.style))],
+            [clockHour(slotMinutes(cell, shown), shown.style)],
+          ),
         ),
       ),
       h.p(
@@ -388,7 +412,7 @@ const groupsView = <Message>(option: PairSummary, t: Messages, h: HtmlBuilder<Me
 const optionsView = <Message>(
   options: ReadonlyArray<PairSummary>,
   selected: number,
-  offset: number,
+  shown: ShownTimes,
   t: Messages,
   h: HtmlBuilder<Message>,
   events: ResultsEvents<Message>,
@@ -411,8 +435,8 @@ const optionsView = <Message>(
             ],
             [
               h.strong(
-                [h.Dir('ltr')],
-                [t.optionPair(slotTime(option.bt1, offset), slotTime(option.bt2, offset))],
+                [h.Dir(clockDirection(shown.style))],
+                [t.optionPair(slotTime(option.bt1, shown), slotTime(option.bt2, shown))],
               ),
               h.span(
                 [h.Class('text-sm')],
@@ -431,13 +455,15 @@ const optionsView = <Message>(
 
 const loadedView = <Message>(
   state: ResultsState & { _tag: 'Loaded' },
-  language: Language,
+  style: TimeStyle,
   t: Messages,
   h: HtmlBuilder<Message>,
   events: ResultsEvents<Message>,
 ): Html => {
   const { results, selected, showLocal, deviceTimeZone, deviceOffset } = state;
-  const offset = showLocal ? deviceOffset : 0;
+  const shown: ShownTimes = showLocal
+    ? { offset: deviceOffset, style }
+    : { offset: 0, style: twentyFourHour(style) };
   const header = h.div(
     [h.Class('flex flex-col gap-2 border-b pb-3')],
     [
@@ -495,7 +521,7 @@ const loadedView = <Message>(
       : [
           h.p(
             [h.Class('text-sm')],
-            [t.validUntil(formatUtcDate(Date.parse(results.validUntil), language))],
+            [t.validUntil(formatUtcDate(Date.parse(results.validUntil), style.language))],
           ),
         ];
 
@@ -518,8 +544,8 @@ const loadedView = <Message>(
       h.div(
         [h.Class('flex gap-3')],
         [
-          huntCard(1, option.bt1, option.counts.bt1Only, option.ties.bt1, offset, showLocal, t, h),
-          huntCard(2, option.bt2, option.counts.bt2Only, option.ties.bt2, offset, showLocal, t, h),
+          huntCard(1, option.bt1, option.counts.bt1Only, option.ties.bt1, shown, showLocal, t, h),
+          huntCard(2, option.bt2, option.counts.bt2Only, option.ties.bt2, shown, showLocal, t, h),
         ],
       ),
       h.div(
@@ -536,12 +562,12 @@ const loadedView = <Message>(
           ...validUntil,
         ],
       ),
-      flags(option, offset, t, h),
+      flags(option, shown, t, h),
       h.section(
         [h.Class('flex flex-col gap-2')],
         [
           h.h2([h.Class('text-sm font-bold uppercase')], [t.chartHeading]),
-          chartView(selection, option, offset, t, h),
+          chartView(selection, option, shown, t, h),
         ],
       ),
       h.section(
@@ -555,7 +581,7 @@ const loadedView = <Message>(
         [h.Class('flex flex-col gap-2')],
         [
           h.h2([h.Class('text-sm font-bold uppercase')], [t.otherOptionsHeading]),
-          optionsView(selection.options, selected, offset, t, h, events),
+          optionsView(selection.options, selected, shown, t, h, events),
         ],
       ),
       ...noResponse,
@@ -566,14 +592,14 @@ const loadedView = <Message>(
 /** The results screen, in whatever state the load is in. */
 export const resultsView = <Message>(
   state: ResultsState,
-  language: Language,
+  style: TimeStyle,
   t: Messages,
   h: HtmlBuilder<Message>,
   events: ResultsEvents<Message>,
 ): Html =>
   ResultsState.match(state, {
     Loading: () => h.p([], [t.loading]),
-    Loaded: (loaded) => loadedView(loaded, language, t, h, events),
+    Loaded: (loaded) => loadedView(loaded, style, t, h, events),
     Refused: () => h.p([h.Role('alert')], [t.manageKeyRefused]),
     NoSuchPoll: () => h.p([h.Role('alert')], [t.noSuchPoll]),
     Unavailable: () => h.p([h.Role('alert')], [t.resultsUnavailable]),

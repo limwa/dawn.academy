@@ -12,6 +12,12 @@ export interface Messages {
   /** The two halves of a time of day, said to screen readers after the name of the time. */
   readonly hourLabel: string;
   readonly minuteLabel: string;
+  /** The 12/24-hour toggle next to the language switcher: its name, and its two short buttons. */
+  readonly clockLabel: string;
+  readonly twelveHourClock: string;
+  readonly twentyFourHourClock: string;
+  /** The AM or PM half of a time on the 12-hour clock, said to screen readers like `hourLabel`. */
+  readonly periodLabel: string;
   readonly pageNotFound: string;
 
   readonly createPollHeading: string;

@@ -20,6 +20,7 @@ const origin = 'https://compromise.dawn.academy';
 
 const homeModel: Model = {
   language: 'en',
+  clock: 'h23',
   origin,
   page: {
     _tag: 'Home',
@@ -33,6 +34,7 @@ const homeModel: Model = {
 
 const pollModel = (search = ''): Model => ({
   language: 'en',
+  clock: 'h23',
   origin,
   page: {
     _tag: 'Poll',
@@ -139,6 +141,7 @@ describe('home', () => {
 
 const askingModel = (notice: 'None' | 'Wrong' | 'Changed' | 'TooMany', pin = ''): Model => ({
   language: 'en',
+  clock: 'h23',
   origin,
   page: { _tag: 'Poll', code: 'abc234', lookup: { _tag: 'AskingPin', pin, notice } },
 });

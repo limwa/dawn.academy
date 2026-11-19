@@ -8,6 +8,10 @@ export const es: Messages = {
   languageLabel: 'Idioma',
   hourLabel: 'Hora',
   minuteLabel: 'Minutos',
+  clockLabel: 'Formato de hora',
+  twelveHourClock: '12 h',
+  twentyFourHourClock: '24 h',
+  periodLabel: 'a. m. o p. m.',
   pageNotFound: 'Página no encontrada',
 
   createPollHeading: 'Crear una encuesta',
@@ -271,5 +275,5 @@ export const es: Messages = {
   privacyAddresses:
     'Las direcciones de los visitantes solo sirven para limitar con qué frecuencia un visitante puede probar PIN o crear encuestas. Nunca se guardan.',
   privacyBrowser:
-    'Tu navegador solo guarda el idioma que elegiste y el PIN de cada encuesta que abres.',
+    'Tu navegador solo guarda el idioma y el formato de hora (12 o 24 horas) que elegiste, y el PIN de cada encuesta que abres.',
 };

@@ -5,7 +5,12 @@ import { languages } from './Language';
 import { type Model, update, view } from './main';
 import { found, home, lookup, screens } from './screens.fixture';
 
-const privacy: Model = { language: 'en', origin: home.origin, page: { _tag: 'Privacy' } };
+const privacy: Model = {
+  language: 'en',
+  clock: 'h23',
+  origin: home.origin,
+  page: { _tag: 'Privacy' },
+};
 const inLanguage = (model: Model, language: Model['language']): Model => ({ ...model, language });
 
 describe('the link to the privacy page', () => {
@@ -84,7 +89,7 @@ describe('the privacy page', () => {
       expect(role('heading', { name: 'What it does not do' })).toExist(),
       expect(text(/no analytics/i)).toExist(),
       expect(text(/never stored/)).toExist(),
-      expect(text(/only your language/)).toExist(),
+      expect(text(/only your choices of language and of 12- or 24-hour clock/)).toExist(),
     );
   });
 

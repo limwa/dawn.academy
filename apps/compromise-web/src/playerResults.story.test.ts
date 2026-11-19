@@ -27,6 +27,7 @@ const loaded = Message.SucceededFetchPlayerResults({
 /** A player who has just typed a PIN on the poll link. */
 const openingModel = (remembered: boolean): Model => ({
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Poll',

@@ -10,6 +10,7 @@ import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone'
 import { Option, Schema } from 'effect';
 import { defineTaggedUnion } from 'foldkit/schema';
 
+import { clockHour, clockTime, type TimeStyle, twentyFourHour } from './Clock';
 import { minutesOfInput } from './TimeField';
 
 /** Where submitting the response stands. */
@@ -52,22 +53,33 @@ export const blankForm = (timeZone: string, now: number): Form => ({
 
 const offset = (form: Form): number => utcOffsetMinutes(form.timeZone, new Date(form.now));
 
-/** A time of the local clock as the screen shows it: local, or UTC while the toggle is on. */
+/**
+ * The value of a time field for a time of the local clock: local, or UTC while the toggle is on.
+ * Always `HH:MM`; what the player reads comes from the labels below.
+ */
 export const displayTime = (form: Form, time: Time): Time =>
   formatTime(parseTime(time) - (form.showUtc ? offset(form) : 0));
 
-/** Minutes since local midnight, as the screen shows them. */
-export const displayMinutes = (form: Form, minutes: number): Time =>
-  formatTime(minutes - (form.showUtc ? offset(form) : 0));
+/** How the form writes its times: on the player's clock, or the 24-hour one while it shows UTC. */
+export const formStyle = (form: Form, style: TimeStyle): TimeStyle =>
+  form.showUtc ? twentyFourHour(style) : style;
+
+/** A time of the local clock as the player reads it: local, or UTC while the toggle is on. */
+export const timeLabel = (form: Form, time: Time, style: TimeStyle): string =>
+  clockTime(parseTime(time) - (form.showUtc ? offset(form) : 0), formStyle(form, style));
+
+/** A whole hour since local midnight, as a mark along the day. */
+export const hourLabel = (form: Form, minutes: number, style: TimeStyle): string =>
+  clockHour(minutes - (form.showUtc ? offset(form) : 0), formStyle(form, style));
 
 /**
- * The time of a slot note as the screen shows it: a note's time is fixed in UTC, so on the player's
+ * The time of a slot note as the player reads it: a note's time is fixed in UTC, so on the player's
  * own clock it moves with their clocks, and with the UTC toggle it is the UTC time.
  */
-export const noteTime = (form: Form, slot: number): Time =>
+export const noteTime = (form: Form, slot: number, style: TimeStyle): string =>
   form.showUtc
-    ? formatTime(slot * SLOT_MINUTES)
-    : formatTime(localMinutesOf(slot, form.timeZone, new Date(form.now)));
+    ? clockTime(slot * SLOT_MINUTES, twentyFourHour(style))
+    : clockTime(localMinutesOf(slot, form.timeZone, new Date(form.now)), style);
 
 /**
  * What a time input reports, as a time of the local clock to five minutes. Nothing when the

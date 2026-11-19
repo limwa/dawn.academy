@@ -21,7 +21,7 @@ import {
 import { PollInputProblem, validatePollInput } from '@dawn.academy/compromise/PollInput';
 import { rulesForRows, type RowRuling, SlotRuleInput } from '@dawn.academy/compromise/SlotRules';
 import { isTimeZone, utcOffsetMinutes } from '@dawn.academy/compromise/TimeZone';
-import { Array, Clock, Effect, Match, Option, Schema } from 'effect';
+import { Array, Clock as EffectClock, Effect, Match, Option, Schema } from 'effect';
 import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import { Command, Http, Navigation, Url as FoldkitUrl } from 'foldkit';
 import type { Runtime, Update } from 'foldkit';
@@ -32,19 +32,25 @@ import { modifyFields } from 'foldkit/struct';
 
 import { catalogues, directionOf, htmlLangOf, Language, type Messages } from './Catalogue';
 import { managementClient, ManagementFailure, playerClient } from './Client';
+import { Clock, clockDirection, type TimeStyle } from './Clock';
+import { saveClock } from './ClockStore';
+import { clockToggleView } from './ClockToggle';
+import { Flags } from './Flags';
 import {
   blankForm,
   deviceTimeZone,
-  displayMinutes,
   displayTime,
   enteredTime,
   Form,
+  formStyle,
+  hourLabel,
   noteTime,
   Submission,
+  timeLabel,
   timeZoneChoices,
   zoneLabel,
 } from './Form';
-import { Flags, saveLanguage } from './LanguageStore';
+import { saveLanguage } from './LanguageStore';
 import { languageSwitcherView } from './LanguageSwitcher';
 import * as Manage from './Manage';
 import { ResultsState, resultsView } from './ManageResults';
@@ -68,7 +74,7 @@ import {
   problemView,
 } from './Shared';
 import * as SlotRulesEditor from './SlotRulesEditor';
-import { timeField } from './TimeField';
+import { localTimeField } from './TimeField';
 
 // MODEL
 
@@ -156,6 +162,8 @@ type Page = typeof Page.Type;
 export const Model = Schema.Struct({
   /** Every visible text comes from the catalogue of this language. */
   language: Language,
+  /** The clock the player reads their own local times on. UTC times are always 24-hour. */
+  clock: Clock,
   /** Where the app is served, for showing links in full. */
   origin: Schema.String,
   page: Page,
@@ -167,6 +175,8 @@ export type Model = typeof Model.Type;
 export const Message = defineMessageUnion({
   SelectedLanguage: { language: Language },
   CompletedSaveLanguage: {},
+  SelectedClock: { clock: Clock },
+  CompletedSaveClock: {},
   UpdatedAllianceName: { value: Schema.String },
   UpdatedRoster: { value: Schema.String },
   UpdatedPin: { value: Schema.String },
@@ -272,6 +282,12 @@ export const SaveLanguage = Command.define('SaveLanguage', {
   messages: [Message.CompletedSaveLanguage],
   execute: ({ language }) =>
     saveLanguage(language).pipe(Effect.as(Message.CompletedSaveLanguage())),
+});
+
+export const SaveClock = Command.define('SaveClock', {
+  args: { clock: Clock },
+  messages: [Message.CompletedSaveClock],
+  execute: ({ clock }) => saveClock(clock).pipe(Effect.as(Message.CompletedSaveClock())),
 });
 
 export const ReadStoredPin = Command.define('ReadStoredPin', {
@@ -389,7 +405,7 @@ export const ReadDevice = Command.define('ReadDevice', {
   messages: [Message.CompletedReadDevice],
   execute: ({ entryId }) =>
     Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
+      const now = yield* EffectClock.currentTimeMillis;
       return Message.CompletedReadDevice({ entryId, deviceTimeZone: deviceTimeZone(), now });
     }),
 });
@@ -442,12 +458,14 @@ const originOf = (url: FoldkitUrl.Url): string =>
 const pageForUrl = (
   url: FoldkitUrl.Url,
   language: Language,
+  clock: Clock,
   origin: string,
 ): Update.Return<Model, Message> =>
   AppRoute.match<Update.Return<Model, Message>>(urlToAppRoute(url), {
     Home: () => ({
       model: {
         language,
+        clock,
         origin,
         page: Page.Home({
           allianceName: '',
@@ -459,7 +477,12 @@ const pageForUrl = (
       },
     }),
     Poll: ({ code }) => ({
-      model: { language, origin, page: Page.Poll({ code, lookup: Lookup.CheckingStoredPin() }) },
+      model: {
+        language,
+        clock,
+        origin,
+        page: Page.Poll({ code, lookup: Lookup.CheckingStoredPin() }),
+      },
       commands: [ReadStoredPin({ code })],
     }),
     Manage: ({ code, key }) => {
@@ -467,6 +490,7 @@ const pageForUrl = (
       return {
         model: {
           language,
+          clock,
           origin,
           page: Page.Manage({
             code,
@@ -483,14 +507,14 @@ const pageForUrl = (
         ],
       };
     },
-    Privacy: () => ({ model: { language, origin, page: Page.Privacy() } }),
-    NotFound: ({ path }) => ({ model: { language, origin, page: Page.NotFound({ path }) } }),
+    Privacy: () => ({ model: { language, clock, origin, page: Page.Privacy() } }),
+    NotFound: ({ path }) => ({ model: { language, clock, origin, page: Page.NotFound({ path }) } }),
   });
 
 export { Flags };
 
 export const init: Runtime.RoutingApplicationInit<Model, Message, Flags> = (flags, url) =>
-  pageForUrl(url, flags.language, originOf(url));
+  pageForUrl(url, flags.language, flags.clock, originOf(url));
 
 // UPDATE
 
@@ -1134,7 +1158,12 @@ export const update = (model: Model, message: Message) =>
       commands: [SaveLanguage({ language })],
     }),
     CompletedSaveLanguage: () => ({ model }),
-    ChangedUrl: ({ url }) => pageForUrl(url, model.language, model.origin),
+    SelectedClock: ({ clock }) => ({
+      model: modifyFields(model, { clock: () => clock }),
+      commands: [SaveClock({ clock })],
+    }),
+    CompletedSaveClock: () => ({ model }),
+    ChangedUrl: ({ url }) => pageForUrl(url, model.language, model.clock, model.origin),
     CompletedPushUrl: () => ({ model }),
     CompletedLoadUrl: () => ({ model }),
   });
@@ -1379,6 +1408,7 @@ const rowView = (
   index: number,
   short: boolean,
   rulings: ReadonlyArray<RowRuling>,
+  style: TimeStyle,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1387,30 +1417,34 @@ const rowView = (
   // place identifies it.
   const key = String(index);
   const pastMidnight = row.to <= row.from;
+  const shown = formStyle(form, style);
   return h.keyed('li')(
     key,
     [h.Class('flex flex-col gap-2 border p-3')],
     [
       h.div(
-        [h.Class('flex items-end gap-3')],
+        // NOTE: Two times on the 12-hour clock are too wide for one line on a phone, so they wrap.
+        [h.Class('flex flex-wrap items-end gap-3')],
         [
-          timeField(
+          localTimeField(
             {
               id: `from-${key}`,
               label: t.rowFrom(position),
               value: displayTime(form, row.from),
               onChange: (value) => Message.ChangedRowFrom({ index, value }),
             },
+            shown,
             t,
             h,
           ),
-          timeField(
+          localTimeField(
             {
               id: `to-${key}`,
               label: t.rowTo(position),
               value: displayTime(form, row.to),
               onChange: (value) => Message.ChangedRowTo({ index, value }),
             },
+            shown,
             t,
             h,
           ),
@@ -1445,8 +1479,8 @@ const rowView = (
                 t.huntsStarting(
                   Array.map(ruling.starts, ({ from, to }) =>
                     from === to
-                      ? noteTime(form, from)
-                      : `${noteTime(form, from)} – ${noteTime(form, to)}`,
+                      ? noteTime(form, from, style)
+                      : `${noteTime(form, from, style)} – ${noteTime(form, to, style)}`,
                   ).join(' · '),
                 ),
               ],
@@ -1455,7 +1489,7 @@ const rowView = (
             ruling._tag === 'Disabled'
               ? t.slotDisabledLine
               : (ruling.direction === 'earlier' ? t.noteEarlier : t.noteLater)(
-                  noteTime(form, ruling.time),
+                  noteTime(form, ruling.time, style),
                 ),
           ],
         ),
@@ -1479,7 +1513,7 @@ interface DaySegment {
 const noSegments: ReadonlyArray<DaySegment> = [];
 
 /** The whole local day from midnight: one segment per stretch of windows at one availability. */
-const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
+const dayStrip = (form: Form, style: TimeStyle, t: Messages, h: HtmlBuilder<Message>): Html => {
   const slots = slotAvailability(form.rows);
   const segments = Array.reduce(
     slots,
@@ -1512,14 +1546,18 @@ const dayStrip = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
       h.div(
         [h.Class('flex justify-between text-xs')],
         Array.map([0, 6, 12, 18, 24], (hour) =>
-          h.keyed('span')(String(hour), [], [displayMinutes(form, hour * 60)]),
+          h.keyed('span')(
+            String(hour),
+            [h.Dir(clockDirection(formStyle(form, style)))],
+            [hourLabel(form, hour * 60, style)],
+          ),
         ),
       ),
     ],
   );
 };
 
-const countsFor = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
+const countsFor = (form: Form, style: TimeStyle, t: Messages, h: HtmlBuilder<Message>): Html => {
   const runs = describeCoverage(form.rows);
   return Array.isReadonlyArrayNonEmpty(runs)
     ? h.p(
@@ -1532,8 +1570,8 @@ const countsFor = (form: Form, t: Messages, h: HtmlBuilder<Message>): Html => {
             Array.flatMap(runs, (run, index) => [
               ...(index === 0 ? [] : [' · ']),
               h.bdi(
-                [h.Dir('ltr')],
-                [`${displayTime(form, run.from)} – ${displayTime(form, run.to)}`],
+                [h.Dir(clockDirection(formStyle(form, style)))],
+                [`${timeLabel(form, run.from, style)} – ${timeLabel(form, run.to, style)}`],
               ),
               ` (${run.availability === 'always' ? t.availabilityAlways : t.availabilityUsually})`,
             ]),
@@ -1583,6 +1621,7 @@ const respondingView = (
   entry: RosterEntry,
   form: Form,
   slotRules: ReadonlyArray<SlotRuleInput>,
+  style: TimeStyle,
   t: Messages,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1609,7 +1648,7 @@ const respondingView = (
         ? h.ul(
             [h.Class('flex flex-col gap-3')],
             Array.map(form.rows, (row, index) =>
-              rowView(form, row, index, short.includes(index), rulings[index] ?? [], t, h),
+              rowView(form, row, index, short.includes(index), rulings[index] ?? [], style, t, h),
             ),
           )
         : h.p([h.Class('text-sm')], [t.noRowsYet]),
@@ -1619,8 +1658,8 @@ const respondingView = (
             [h.Type('button'), h.Class('border p-2'), h.OnClick(Message.ClickedAddRow())],
             [t.addRow],
           ),
-      dayStrip(form, t, h),
-      countsFor(form, t, h),
+      dayStrip(form, style, t, h),
+      countsFor(form, style, t, h),
       h.div(
         [h.Class('flex items-center gap-2')],
         [
@@ -1669,13 +1708,13 @@ const warningView = (entry: RosterEntry, t: Messages, h: HtmlBuilder<Message>): 
  * A closed poll takes no responses: the names are not offered. The player sees the results
  * instead, in their own time first, with counts for the four groups and no names.
  */
-const closedView = (found: Found, language: Language, t: Messages, h: HtmlBuilder<Message>): Html =>
+const closedView = (found: Found, style: TimeStyle, t: Messages, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Class('flex flex-col gap-3')],
     [
       h.h1([h.Class('text-2xl font-bold')], [found.allianceName]),
       h.p([h.Role('status'), h.Class('border border-amber-700 p-3')], [t.pollClosedNotice]),
-      resultsView(found.results, language, t, h, {
+      resultsView(found.results, style, t, h, {
         selectOption: (index) => Message.ClickedResultsOption({ index }),
         backToBest: Message.ClickedBackToBestResults(),
         toggleLocal: Message.ClickedToggleResultsLocal(),
@@ -1683,26 +1722,21 @@ const closedView = (found: Found, language: Language, t: Messages, h: HtmlBuilde
     ],
   );
 
-const foundView = (found: Found, language: Language, t: Messages, h: HtmlBuilder<Message>): Html =>
+const foundView = (found: Found, style: TimeStyle, t: Messages, h: HtmlBuilder<Message>): Html =>
   Step.match(found.step, {
     Picking: ({ saved }) =>
-      found.closed ? closedView(found, language, t, h) : rosterPickerView(found, saved, t, h),
+      found.closed ? closedView(found, style, t, h) : rosterPickerView(found, saved, t, h),
     OpeningBlankForm: () => h.p([], [t.loading]),
     Warning: ({ entry }) => warningView(entry, t, h),
-    Responding: ({ entry, form }) => respondingView(entry, form, found.slotRules, t, h),
+    Responding: ({ entry, form }) => respondingView(entry, form, found.slotRules, style, t, h),
   });
 
-const lookupView = (
-  lookup: Lookup,
-  language: Language,
-  t: Messages,
-  h: HtmlBuilder<Message>,
-): Html =>
+const lookupView = (lookup: Lookup, style: TimeStyle, t: Messages, h: HtmlBuilder<Message>): Html =>
   Lookup.match(lookup, {
     CheckingStoredPin: () => h.p([], [t.loading]),
     AskingPin: (asking) => pinPromptView(asking, t, h),
     Opening: () => h.p([], [t.loading]),
-    Found: (found) => foundView(found, language, t, h),
+    Found: (found) => foundView(found, style, t, h),
     NoSuchPoll: () =>
       h.div(
         [],
@@ -1714,16 +1748,17 @@ const lookupView = (
     Unavailable: () => h.p([h.Role('alert')], [t.pollUnavailable]),
   });
 
-const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
-  Page.match(model.page, {
+const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html => {
+  const style: TimeStyle = { clock: model.clock, language: model.language };
+  return Page.match(model.page, {
     Home: (home) => homeView(home, model.origin, t, h),
-    Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, model.language, t, h)]),
+    Poll: ({ lookup }) => h.main([h.Class(mainStyle)], [lookupView(lookup, style, t, h)]),
     Manage: ({ code, manage, results }) =>
       h.main(
         [h.Class(mainStyle)],
         [
           h.h1([h.Class('text-2xl font-bold')], [t.manageHeading]),
-          resultsView(results, model.language, t, h, {
+          resultsView(results, style, t, h, {
             selectOption: (index) => Message.ClickedResultsOption({ index }),
             backToBest: Message.ClickedBackToBestResults(),
             toggleLocal: Message.ClickedToggleResultsLocal(),
@@ -1747,6 +1782,7 @@ const pageView = (model: Model, t: Messages, h: HtmlBuilder<Message>): Html =>
         ],
       ),
   });
+};
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const t = catalogues[model.language];
@@ -1757,11 +1793,21 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     body: h.div(
       [],
       [
-        languageSwitcherView(
-          model.language,
-          t,
-          (language) => Message.SelectedLanguage({ language }),
-          h,
+        h.div(
+          [
+            h.Class(
+              'mx-auto flex max-w-md flex-wrap items-center justify-end gap-x-4 gap-y-2 px-6 pt-4 text-sm',
+            ),
+          ],
+          [
+            clockToggleView(model.clock, t, (clock) => Message.SelectedClock({ clock }), h),
+            languageSwitcherView(
+              model.language,
+              t,
+              (language) => Message.SelectedLanguage({ language }),
+              h,
+            ),
+          ],
         ),
         pageView(model, t, h),
         h.footer(

@@ -20,24 +20,24 @@ afterEach(() => {
 describe('the language the app starts in', () => {
   test('is the phone’s language when nothing was chosen before', async () => {
     phoneSpeaks('uk-UA', 'en-GB');
-    expect(await run(startingLanguage)).toEqual({ language: 'uk' });
+    expect(await run(startingLanguage)).toBe('uk');
   });
 
   test('falls back to English when the phone speaks nothing the app does', async () => {
     phoneSpeaks('ja-JP');
-    expect(await run(startingLanguage)).toEqual({ language: 'en' });
+    expect(await run(startingLanguage)).toBe('en');
   });
 
   test('is the choice remembered on this device, over the phone', async () => {
     phoneSpeaks('uk-UA');
     await run(saveLanguage('ar'));
-    expect(await run(startingLanguage)).toEqual({ language: 'ar' });
+    expect(await run(startingLanguage)).toBe('ar');
   });
 
   test('ignores a remembered language the app does not have', async () => {
     phoneSpeaks('fr-CA');
     localStorage.setItem('compromise.language', JSON.stringify('tlh'));
-    expect(await run(startingLanguage)).toEqual({ language: 'fr' });
+    expect(await run(startingLanguage)).toBe('fr');
   });
 
   test('a browser that refuses storage still starts in the phone’s language', async () => {
@@ -51,7 +51,7 @@ describe('the language the app starts in', () => {
     });
     try {
       await run(saveLanguage('ru'));
-      expect(await run(startingLanguage)).toEqual({ language: 'id' });
+      expect(await run(startingLanguage)).toBe('id');
     } finally {
       if (original) {
         Object.defineProperty(globalThis, 'localStorage', original);

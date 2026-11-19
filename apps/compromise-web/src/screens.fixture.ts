@@ -7,6 +7,7 @@ const NOW = Date.UTC(2026, 6, 1, 12, 0);
 
 export const home: Model = {
   language: 'en',
+  clock: 'h23',
   origin,
   page: {
     _tag: 'Home',
@@ -20,6 +21,7 @@ export const home: Model = {
 
 export const lookup = (state: object): Model => ({
   language: 'en',
+  clock: 'h23',
   origin,
   page: { _tag: 'Poll', code: 'abc234', lookup: state as never },
 });
@@ -68,6 +70,6 @@ export const screens: ReadonlyArray<readonly [string, Model]> = [
   ],
   ['closed results', playerResultsModel()],
   ['management', resultsModel()],
-  ['not found', { language: 'en', origin, page: { _tag: 'NotFound', path: '/x' } }],
-  ['privacy', { language: 'en', origin, page: { _tag: 'Privacy' } }],
+  ['not found', { language: 'en', clock: 'h23', origin, page: { _tag: 'NotFound', path: '/x' } }],
+  ['privacy', { language: 'en', clock: 'h23', origin, page: { _tag: 'Privacy' } }],
 ];

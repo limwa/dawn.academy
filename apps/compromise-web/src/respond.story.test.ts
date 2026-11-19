@@ -20,6 +20,7 @@ const roster = [
 
 const pollModel = (step: object = { _tag: 'Picking', saved: false }, search = ''): Model => ({
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Poll',

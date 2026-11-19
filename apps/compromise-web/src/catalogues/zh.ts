@@ -8,6 +8,10 @@ export const zh: Messages = {
   languageLabel: '语言',
   hourLabel: '时',
   minuteLabel: '分',
+  clockLabel: '时间格式',
+  twelveHourClock: '12小时',
+  twentyFourHourClock: '24小时',
+  periodLabel: '上午或下午',
   pageNotFound: '找不到页面',
 
   createPollHeading: '创建投票',
@@ -236,5 +240,6 @@ export const zh: Messages = {
   privacyNoneHeading: '不会做的事',
   privacyNoTracking: '没有统计分析，也没有跟踪，应用不会向其他网站发出请求。',
   privacyAddresses: '访问者的地址只用于限制同一访问者尝试 PIN 码或创建投票的频率，从不保存。',
-  privacyBrowser: '你的浏览器只保存你选择的语言，以及你打开过的每个投票的 PIN 码。',
+  privacyBrowser:
+    '你的浏览器只保存你选择的语言和时间格式（12 或 24 小时制），以及你打开过的每个投票的 PIN 码。',
 };

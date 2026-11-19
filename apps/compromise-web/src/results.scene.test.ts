@@ -224,6 +224,7 @@ describe('the results screen of the poll creator', () => {
   test('says so when the management key is not right', () => {
     const refused: Model = {
       language: 'en',
+      clock: 'h23',
       origin: 'https://compromise.dawn.academy',
       page: {
         _tag: 'Manage',

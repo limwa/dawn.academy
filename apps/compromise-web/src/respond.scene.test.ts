@@ -30,6 +30,7 @@ const pollModel = (
   slotRules: ReadonlyArray<SlotRuleInput> = [],
 ): Model => ({
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Poll',
@@ -129,7 +130,7 @@ describe('the availability input', () => {
     );
   });
 
-  test('adds a row whose times are on the 24-hour clock, in 5-minute steps, whatever the device shows', () => {
+  test('adds a row whose times are on the 24-hour clock, in 5-minute steps, for a player who reads 24-hour', () => {
     scene(
       { update, view },
       given(responding()),
@@ -414,6 +415,101 @@ describe('slot rules under rows that meet', () => {
         ]),
       ),
       expect(text('Your answer is kept, but it is not being considered right now.')).toExist(),
+    );
+  });
+});
+
+describe('on the 12-hour clock', () => {
+  const onTwelveHours = (model: Model): Model => ({ ...model, clock: 'h12' });
+
+  /** The three selects of a time field show this time on the 12-hour clock. */
+  const showsTwelveHourTime = (name: string, hour: string, minute: string, period: string) => [
+    expect(label(`${name} · Hour`)).toHaveValue(hour),
+    expect(label(`${name} · Minute`)).toHaveValue(minute),
+    expect(label(`${name} · AM or PM`)).toHaveValue(period),
+  ];
+
+  test('a time field has an hour from 12 to 11, the minutes, and AM or PM to choose', () => {
+    scene(
+      { update, view },
+      given(onTwelveHours(responding())),
+      click(role('button', { name: '+ Add a time' })),
+      expectAll(all.selector('select[aria-label="From, time 1 · Hour"] option')).toHaveCount(12),
+      expectAll(all.selector('select[aria-label="From, time 1 · Minute"] option')).toHaveCount(12),
+      expectAll(all.selector('select[aria-label="From, time 1 · AM or PM"] option')).toHaveCount(2),
+      ...showsTwelveHourTime('From, time 1', '6', '00', 'pm'),
+      ...showsTwelveHourTime('To, time 1', '8', '00', 'pm'),
+    );
+  });
+
+  test('changing the hour keeps PM, and AM has to be chosen on purpose', () => {
+    scene(
+      { update, view },
+      given(onTwelveHours(responding(seed))),
+      change(label('To, time 2 · Hour'), '9'),
+      ...showsTwelveHourTime('To, time 2', '9', '30', 'pm'),
+      expect(text(/^6:00\sPM – 8:00\sPM \(Always\) · 8:05\sPM – 9:00\sPM \(Usually\)$/u)).toExist(),
+      expect(text('Runs past midnight.')).not.toExist(),
+      change(label('To, time 2 · AM or PM'), 'am'),
+      ...showsTwelveHourTime('To, time 2', '9', '30', 'am'),
+      expect(text('Runs past midnight.')).toExist(),
+    );
+  });
+
+  test('12 AM is midnight and 12 PM is noon', () => {
+    scene(
+      { update, view },
+      given(onTwelveHours(responding(seed))),
+      change(label('From, time 1 · Hour'), '12'),
+      ...showsTwelveHourTime('From, time 1', '12', '00', 'pm'),
+      expect(text(/^12:00\sPM – 8:00\sPM \(Always\)/u)).toExist(),
+      change(label('From, time 1 · AM or PM'), 'am'),
+      ...showsTwelveHourTime('From, time 1', '12', '00', 'am'),
+      expect(text(/^12:00\sAM – 8:00\sPM \(Always\)/u)).toExist(),
+    );
+  });
+
+  test('the marks along the day are on the 12-hour clock', () => {
+    scene(
+      { update, view },
+      given(onTwelveHours(responding(seed))),
+      expect(text(/^6\sAM$/u)).toExist(),
+      expect(text(/^6\sPM$/u)).toExist(),
+      expectAll(all.text(/^12\sAM$/u)).toHaveCount(2),
+    );
+  });
+
+  test('UTC is on the 24-hour clock, and the player’s own time comes back on theirs', () => {
+    scene(
+      { update, view },
+      given(onTwelveHours(responding(seed))),
+      click(role('button', { name: 'Show UTC' })),
+      ...showsTime('From, time 1', '17', '00'),
+      expect(label('From, time 1 · AM or PM')).not.toExist(),
+      expect(text('17:00 – 19:00 (Always) · 19:05 – 21:00 (Usually)')).toExist(),
+      expectAll(all.text('23:00')).toHaveCount(2),
+      click(role('button', { name: 'Show my time' })),
+      ...showsTwelveHourTime('From, time 1', '6', '00', 'pm'),
+    );
+  });
+
+  test('a slot note states its time on the player’s clock, and in UTC on the 24-hour one', () => {
+    const later: SlotRuleInput = {
+      _tag: 'Note',
+      from: (20 * 60) / 5,
+      to: (20 * 60 + 30) / 5,
+      direction: 'later',
+      time: (22 * 60) / 5,
+    };
+    scene(
+      { update, view },
+      given(
+        onTwelveHours(pollModel({ _tag: 'Responding', entry: roster[0], form: seed }, [later])),
+      ),
+      // 22:00 UTC is 11 PM in Lisbon in summer.
+      expect(text(/On some days, this hunt starts later, at 11:00\sPM\./u)).toExist(),
+      click(role('button', { name: 'Show UTC' })),
+      expect(text(/On some days, this hunt starts later, at 22:00\./u)).toExist(),
     );
   });
 });

@@ -8,6 +8,10 @@ export const fr: Messages = {
   languageLabel: 'Langue',
   hourLabel: 'Heure',
   minuteLabel: 'Minute',
+  clockLabel: "Format de l'heure",
+  twelveHourClock: '12 h',
+  twentyFourHourClock: '24 h',
+  periodLabel: 'AM ou PM',
   pageNotFound: 'Page introuvable',
 
   createPollHeading: 'Créer un sondage',
@@ -274,5 +278,5 @@ export const fr: Messages = {
   privacyAddresses:
     'Les adresses des visiteurs servent uniquement à limiter la fréquence à laquelle un visiteur peut essayer des codes PIN ou créer des sondages. Elles ne sont jamais conservées.',
   privacyBrowser:
-    'Votre navigateur ne conserve que votre choix de langue et le code PIN de chaque sondage que vous ouvrez.',
+    "Votre navigateur ne conserve que vos choix de langue et de format d'heure (12 ou 24 heures), et le code PIN de chaque sondage que vous ouvrez.",
 };

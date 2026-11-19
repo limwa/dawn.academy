@@ -8,6 +8,10 @@ export const ru: Messages = {
   languageLabel: 'Язык',
   hourLabel: 'Часы',
   minuteLabel: 'Минуты',
+  clockLabel: 'Формат времени',
+  twelveHourClock: '12 ч',
+  twentyFourHourClock: '24 ч',
+  periodLabel: 'AM или PM',
   pageNotFound: 'Страница не найдена',
 
   createPollHeading: 'Создать опрос',
@@ -274,5 +278,5 @@ export const ru: Messages = {
   privacyAddresses:
     'Адреса посетителей используются только для ограничения того, как часто один посетитель может пробовать PIN-коды или создавать опросы. Они нигде не хранятся.',
   privacyBrowser:
-    'Ваш браузер хранит только выбранный вами язык и PIN-код каждого открытого вами опроса.',
+    'Ваш браузер хранит только выбранные вами язык и формат времени (12 или 24 часа), а также PIN-код каждого открытого вами опроса.',
 };

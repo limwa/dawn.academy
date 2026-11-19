@@ -133,15 +133,18 @@ describe('the plural forms', () => {
 });
 
 describe('Arabic sentences', () => {
-  const isolates = /⁦[^⁦⁩]*⁩/u;
+  // NOTE: A time sits in first-strong isolates (U+2068 … U+2069): left to right while it is digits
+  // only, right to left once it carries the Arabic AM or PM marker.
+  const timeIsolate = /⁨[^⁦-⁩]*⁩/u;
 
-  test('keep a time inside a note left to right', () => {
-    expect(catalogues.ar.noteEarlier('18:05')).toMatch(isolates);
-    expect(catalogues.ar.noteLater('18:05')).toContain('⁦18:05⁩');
+  test('isolate a time inside a note', () => {
+    expect(catalogues.ar.noteEarlier('18:05')).toMatch(timeIsolate);
+    expect(catalogues.ar.noteLater('18:05')).toContain('⁨18:05⁩');
+    expect(catalogues.ar.noteLater('6:05 م')).toContain('⁨6:05 م⁩');
   });
 
-  test('keep a range of times left to right, ends in time order', () => {
-    expect(catalogues.ar.tiedStarts('18:00', '18:20')).toContain('⁦18:00 – 18:20⁩');
+  test('isolate a range of times as one, ends in time order', () => {
+    expect(catalogues.ar.tiedStarts('18:00', '18:20')).toContain('⁨18:00 – 18:20⁩');
   });
 
   test('keep BT2 from tearing away from its colon when a note follows it', () => {
@@ -149,9 +152,9 @@ describe('Arabic sentences', () => {
     expect(line.startsWith('⁦BT2⁩:')).toBe(true);
   });
 
-  test('keep both times of an option pair left to right', () => {
-    expect(catalogues.ar.optionPair('10:00', '20:00')).toContain('⁦10:00⁩');
-    expect(catalogues.ar.optionPair('10:00', '20:00')).toContain('⁦20:00⁩');
+  test('isolate each time of an option pair', () => {
+    expect(catalogues.ar.optionPair('10:00', '20:00')).toContain('⁨10:00⁩');
+    expect(catalogues.ar.optionPair('10:00', '20:00')).toContain('⁨20:00⁩');
   });
 
   test('other languages add no invisible marks', () => {

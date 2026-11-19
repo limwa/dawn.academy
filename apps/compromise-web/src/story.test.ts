@@ -20,6 +20,7 @@ import { Message as SlotRulesEditorMessage } from './SlotRulesEditor';
 
 const homeModel: Model = {
   language: 'en',
+  clock: 'h23',
   origin: 'https://compromise.dawn.academy',
   page: {
     _tag: 'Home',
